@@ -239,6 +239,14 @@ The default base directory is `D:\photocurrent\data`; it is configurable under *
 
 CSV writes are flushed during acquisition, which helps preserve data already collected if a run is interrupted.
 
+New CSV names keep the device, run label, measurement conditions and timestamp.
+The default run labels are `IV` for Vds Sweep, `Gate` for Gate Scan and B-field
+Gate Scan, `Map` for 1D and 2D maps, `PC` for Photocurrent, and `Bsw` for
+B-field Sweep. You can enter your own run label in **File base name**. Generated
+condition tags use `D` for doping, `E` for electric field and `DD` for dual
+Drag/Drive. For example, `D-1to1_E0` describes a doping sweep at fixed E = 0.
+Each condition’s automatic channel plots are saved beside its measurement CSV.
+
 In Qt Quick, the **File output** card at the top of the setup keeps **File base name**
 beside the final CSV filename preview. Typing updates a read-only draft preview;
 press Enter or leave the field to apply the name. **Expand / Alt+Enter** opens a
@@ -253,7 +261,7 @@ while the count includes all enabled jobs. `{timestamp}` and collision suffixes
 are assigned on Start. Previewing does not change accepted parameters, reserve
 filenames or create files or directories.
 
-See [History and exports](history-and-export.md) for comparison, PNG snapshots, accompanying CSV exports and view restoration. Exported analysis CSVs have their own three-row label format; they do not replace the acquisition files.
+See [Analysis and exports](history-and-export.md) for comparison, PNG snapshots, accompanying CSV exports and view restoration. Exported analysis CSVs have their own three-row label format; they do not replace the acquisition files.
 
 ## Safety behavior
 

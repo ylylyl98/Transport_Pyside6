@@ -1,50 +1,33 @@
 import QtQuick
 import QtQuick.Controls
 
-SelectBox {
+InputField {
     id: control
     required property var backend
     objectName: "historyCutCoordinate"
-    editable: true
-    textRole: "label"
-    valueRole: "value"
-    model: backend.measuredCoordinateOptions
+    selectByMouse: true
     property bool dirty: false
-    property string draft: ""
-    property bool invalid: false
-    palette.text: invalid ? Theme.danger : Theme.text
-    readonly property bool editing: contentItem && contentItem.activeFocus
     readonly property string coordinateIdentity: JSON.stringify([backend.folder, backend.currentType, backend.state.primary_path, backend.state.fixed_axis])
     onCoordinateIdentityChanged: {
         dirty = false; invalid = false
         Qt.callLater(syncText)
     }
-    currentIndex: {
-        const values = model
-        for (let i = 0; i < values.length; ++i)
-            if (values[i].value === backend.state.fixed_value) return i
-        return -1
-    }
     function syncText() {
-        editText = dirty ? draft : editing ? backend.cutCoordinateExact : backend.cutCoordinateLabel
+        if (!dirty) text = activeFocus ? backend.cutCoordinateExact : backend.cutCoordinateLabel
     }
-    onEditingChanged: syncText()
-    onCurrentIndexChanged: Qt.callLater(syncText)
+    onActiveFocusChanged: syncText()
     Component.onCompleted: syncText()
-    onActivated: {
-        // A displayed label is never parsed back into the measured coordinate.
-        dirty = false; invalid = false
-        backend.setOption("fixed_value", currentValue)
-        syncText()
+    onTextEdited: {
+        dirty = true
+        invalid = false
     }
     onAccepted: {
         if (!dirty) return
-        if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(draft.trim()) || !isFinite(Number(draft))) {
+        const value = text.trim()
+        if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) || !isFinite(Number(value))) {
             invalid = true
-            syncText()
             return
         }
-        const value = draft
         dirty = false; invalid = false
         backend.setOption("fixed_value", value)
         syncText()
@@ -52,15 +35,6 @@ SelectBox {
     Keys.onEscapePressed: {
         dirty = false; invalid = false
         syncText()
-    }
-    Connections {
-        target: control.contentItem
-        function onTextEdited() {
-            // The TextField emits before ComboBox updates its editText.
-            control.draft = control.contentItem.text
-            control.dirty = true
-            control.invalid = false
-        }
     }
     Connections {
         target: control.backend

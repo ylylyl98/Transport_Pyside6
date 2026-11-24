@@ -788,7 +788,7 @@ class CurveCompareUITests(unittest.TestCase):
         self.assertEqual({Path(output).name for output in outputs}, {"map_pair_heatmap.png", "map_pair_cut.png"})
         for output in outputs:
             with Image.open(output) as image:
-                self.assertEqual(image.size, (1200, 900))
+                self.assertEqual(image.size, (432, 292))
                 self.assertIn("Vds=50 mV", image.info["Description"])
         view = self.root / "map_pair_view.json"
         saved = json.loads(view.read_text())
@@ -813,7 +813,7 @@ class CurveCompareUITests(unittest.TestCase):
         result = self.page.last_export_result
         self.assertEqual(len(result["outputs"]), 2)
         self.assertEqual(len(result["csv_outputs"]), 2)
-        self.assertEqual({Path(output).parent for output in result["outputs"] + result["csv_outputs"]}, {source.parent / source.stem})
+        self.assertEqual({Path(output).parent for output in result["outputs"] + result["csv_outputs"]}, {source.with_suffix("")})
 
     def test_export_menu_can_save_only_heatmap(self):
         from unittest.mock import patch
@@ -837,6 +837,18 @@ class CurveCompareUITests(unittest.TestCase):
         self.page.measurement_tabs.setCurrentIndex(0)
         self.wait_for(lambda: not self.page.busy)
         self.assertIsNone(self.page.export_button.menu())
+
+    def test_main_export_button_saves_map_and_cut_without_menu(self):
+        self.derived_map()
+        button = self.page.export_button
+        self.assertIsNotNone(button.menu())
+        self.assertEqual(button.popupMode(), QtWidgets.QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        button.click()
+        self.wait_for(lambda: self.page.last_export_result is not None)
+        result = self.page.last_export_result
+        self.assertNotIn("error", result)
+        self.assertEqual(len(result["outputs"]), 2)
+        self.assertEqual(len(result["csv_outputs"]), 2)
 
     def test_automatic_export_restore_reuses_pngs_and_csvs(self):
         self.derived_map()

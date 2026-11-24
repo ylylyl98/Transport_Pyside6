@@ -87,21 +87,21 @@ class SignalChainUiTests(unittest.TestCase):
         try:
             gate_scan.ed_base.setText("gate_scan")
             gate_scan.refresh_output_preview()
-            self.assertEqual(gate_scan._planned_output.display_stem.count("gate_scan"), 1)
+            self.assertIn("_Gate_", gate_scan._planned_output.display_stem)
             self.assertIn("gate_scan", gate_scan._planned_output.output_dir)
 
             cosweep.ed_base.setText("dual_gate_cosweep")
             cosweep.cbo_sweep_dim.setCurrentText("2D map")
             cosweep.refresh_output_preview()
             map_stem = cosweep._planned_output.display_stem
-            self.assertIn("dual_gate_cosweep", map_stem)
+            self.assertIn("_Map_", map_stem)
             self.assertNotIn("map_2d", map_stem)
             self.assertIn("map_2d", cosweep._planned_output.output_dir)
 
             cosweep.cbo_sweep_dim.setCurrentText("1D sweep")
             cosweep.refresh_output_preview()
             sweep_stem = cosweep._planned_output.display_stem
-            self.assertIn("dual_gate_cosweep", sweep_stem)
+            self.assertIn("_Map_", sweep_stem)
             self.assertNotIn("sweep_1d", sweep_stem)
             self.assertIn("sweep_1d", cosweep._planned_output.output_dir)
 
@@ -150,7 +150,7 @@ class SignalChainUiTests(unittest.TestCase):
             (
                 GateScanTab(save, manager.connections, manager, lambda: (2e6, 20.0), get_signal_chain_callable=lambda: snapshot),
                 "app.ui.tabs.gate_scan_tab.LineSweepWorker",
-                ("_validate_required_sessions", "_validate_params"),
+                ("_validate_required_sessions", "_validate_params", "validate_field_batch_request"),
             ),
             (
                 PhotocurrentTab(save, manager.connections, manager, lambda: (2e6, 20.0), get_signal_chain_callable=lambda: snapshot),
@@ -172,7 +172,7 @@ class SignalChainUiTests(unittest.TestCase):
                 tab.end_run_logging = lambda *_args: None
                 tab.append_log = lambda *_args: None
                 for name in validation_names:
-                    setattr(tab, name, lambda: True)
+                    setattr(tab, name, lambda *_args: True)
 
                 with patch(worker_path, side_effect=capture_worker):
                     tab.start_run()

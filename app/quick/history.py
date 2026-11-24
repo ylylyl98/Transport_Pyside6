@@ -23,8 +23,18 @@ from app.curve_normalization import normalize_traces, comparison_y_label
 from app.plot_export_labels import comparison_labels, conditions
 from app.settings import get_app_settings
 from app.ui.png_export_process import PngExportProcess
-from app.quick.plot import PlotModel
+from app.quick.plot import MAP_REVERSAL_KEYS, PlotModel
 from app.quick.history_choices import resolve_choices
+
+
+_COLOR_REVERSED = MAP_REVERSAL_KEYS["color"]
+_MAP_COLOR_KEYS = ("clim", "clim_auto", "cmap", _COLOR_REVERSED)
+_MAP_AXIS_KEYS = ("map_xlim", "map_ylim", MAP_REVERSAL_KEYS["x"], MAP_REVERSAL_KEYS["y"])
+_MAP_VIEW_KEYS = (*_MAP_AXIS_KEYS, *_MAP_COLOR_KEYS)
+_COLOR_PROFILES = "map_colors_by_signal"
+_CUT_RANGE_AXES = ("cut_y", "cut_y2")
+_CUT_Y_VIEWS = "cut_y_views"
+_CUT_RANGE_PROFILES = "cut_ranges_by_normalization"
 
 
 def _defaults(kind):
@@ -33,7 +43,87 @@ def _defaults(kind):
                   "photocurrent": "Wavelength"}[kind], "signal": "Ids_DC", "signal_explicit": False, "direction": "All",
             "normalization": "raw", "map_y": "Vbg", "fixed_axis": "", "fixed_value": None,
             "pass": "All rows", "primary_path": "", "auto_axes": True, "legend": True,
-            "cmap": "RdBu_r", "four_channels": False, "range_channel": ""}
+            "four_channels": False, "range_channel": "",
+            **({_COLOR_PROFILES: {}, "cut_signal_y1": "", "cut_signal_y2": "", _CUT_RANGE_PROFILES: {}}
+               if kind == "map_2d" else {"cmap": "RdBu_r"})}
+
+
+def _map_color_settings(view):
+    fixed_bounds = None if view.get("clim_auto", False) else view.get("clim")
+    return {"cmap": view.get("cmap", "RdBu_r"), _COLOR_REVERSED: view.get(_COLOR_REVERSED, False),
+            "clim_auto": fixed_bounds is None, "clim": fixed_bounds}
+
+
+def _valid_cut_limits(item):
+    if not isinstance(item, dict):
+        return False
+    bounds, manual = item.get("ylim"), item.get("manual_y", [True])
+    return (isinstance(bounds, (list, tuple)) and len(bounds) == 2
+            and all(isinstance(value, (int, float)) and np.isfinite(value) for value in bounds)
+            and bounds[0] < bounds[1] and isinstance(manual, (list, tuple)) and len(manual) == 1
+            and isinstance(manual[0], bool))
+
+
+def _left_cut_signal(view):
+    return view.get("cut_signal_y1") or view.get("signal", "")
+
+
+def _loaded_view(kind, saved_view):
+    view = {**_defaults(kind), **saved_view}
+    if "signal" in saved_view and "signal_explicit" not in saved_view:
+        view["signal_explicit"] = True
+    if kind == "map_2d":
+        view[_COLOR_PROFILES] = dict(view[_COLOR_PROFILES] or {})
+        profiles = view[_CUT_RANGE_PROFILES]
+        view[_CUT_RANGE_PROFILES] = {}
+        if isinstance(profiles, dict):
+            for mode, profile in profiles.items():
+                if isinstance(profile, dict):
+                    view[_CUT_RANGE_PROFILES][mode] = {channel: item for channel, item in profile.items()
+                                                       if _valid_cut_limits(item)}
+        saved_cut = view.pop(_CUT_Y_VIEWS, None)
+        if isinstance(saved_cut, dict):
+            view[_CUT_RANGE_PROFILES][view["normalization"]] = {channel: item for channel, item in saved_cut.items()
+                                                             if _valid_cut_limits(item)}
+        for key in ("cut_signal_y1", "cut_signal_y2"):
+            if view[key] not in SIGNAL_COLUMNS:
+                view[key] = ""
+        if not view[_CUT_RANGE_PROFILES] and _valid_cut_limits(view):
+            view[_CUT_RANGE_PROFILES][view["normalization"]] = {
+                _left_cut_signal(view): {"ylim": view["ylim"], "manual_y": view.get("manual_y", [True])}}
+        if any(key in saved_view for key in _MAP_COLOR_KEYS):
+            view[_COLOR_PROFILES][view["signal"]] = _map_color_settings(saved_view)
+            for key in _MAP_COLOR_KEYS:
+                view.pop(key, None)
+    return view
+
+
+def _trace_snapshot(trace):
+    x, y = trace.x.copy(), trace.y.copy()
+    x.setflags(write=False)
+    y.setflags(write=False)
+    return {"path": str(trace.path), "x": x, "y": y, "direction": trace.direction,
+            "condition": trace.condition, "reversal_warning": trace.reversal_warning.copy(),
+            "quality_warning": list(trace.quality_warning), "x_name": trace.x_name}
+
+
+def _plot_rows(records, traces, channel=""):
+    labels = comparison_labels(records, traces)
+    return [{**trace, "channel": channel, "label": " · ".join(dict.fromkeys(label.split(" · ")))}
+            for trace, label in zip(traces, labels)]
+
+
+def _map_cut_series(records, map_result, view, signal, cache):
+    primary = map_result.primary
+    result = map_result
+    if signal != view["signal"]:
+        result = map_comparison(records, primary.x_name, primary.y_name, signal, view["direction"], view["pass"],
+                                str(primary.path), map_result.fixed_axis, map_result.fixed_value, cache)
+    warnings = [f"{signal}: {message}" for message in result.warnings]
+    if result.primary and result.primary.path == primary.path:
+        return result.traces, result.primary.signal_unit, warnings
+    warnings.append(f"{signal}: no data for this signal in the primary map")
+    return [], "", warnings
 
 
 def _index_display(folder, header_cache, previous_rows=None):
@@ -92,7 +182,9 @@ def _read_display(records, view, kind, cache, *, resolve_options=True):
                 choice_warnings = [w for w in choice_warnings if not w.startswith(f"Signal {order[0]} is unavailable") ]
             snapshot["warnings"].extend(choice_warnings)
         return snapshot, panel_traces[selected], None
-    primary = None
+    primary = secondary = None
+    secondary_traces = []
+    cut_signal = left_unit = ""
     actual = dict(view)
     if kind == "map_2d" and view["auto_axes"] and records and choices is None:
         record = next((r for r in records if str(r.path) == view["primary_path"]), records[0])
@@ -112,14 +204,33 @@ def _read_display(records, view, kind, cache, *, resolve_options=True):
             actual.update(x=primary.x_name, map_y=primary.y_name,
                           primary_path=str(primary.path), fixed_axis=result.fixed_axis,
                           fixed_value=result.fixed_value)
+            cut_signal = _left_cut_signal(actual)
+            left_unit = primary.signal_unit
+            signal_y2 = actual.get("cut_signal_y2", "")
+            if signal_y2 == cut_signal:
+                signal_y2 = ""
+                actual["cut_signal_y2"] = ""
+            if cut_signal != actual["signal"]:
+                traces, left_unit, cut_warnings = _map_cut_series(records, result, view, cut_signal, cache)
+                warnings = ([f"{primary.path.name}: {message}" for message in primary.warnings]
+                            if signal_y2 != actual["signal"] else []) + cut_warnings
+            if signal_y2:
+                secondary_traces, right_unit, cut_warnings = _map_cut_series(records, result, view, signal_y2, cache)
+                warnings.extend(cut_warnings)
+                secondary_traces = normalize_traces(secondary_traces, view["normalization"])
+                x_unit = primary.x_unit if result.fixed_axis == primary.y_name else primary.y_unit
+                secondary = {"signal": signal_y2, "x_unit": x_unit,
+                             "y_unit": right_unit if view["normalization"] == "raw" else "",
+                             "traces": [_trace_snapshot(trace) for trace in secondary_traces]}
     else:
         traces, warnings = comparison_traces(records, view["x"], view["signal"], view["direction"], cache)
     traces = normalize_traces(traces, view["normalization"])
-    paths = {str(t.path) for t in traces}
+    displayed = [*traces, *secondary_traces]
+    paths = {str(t.path) for t in displayed}
     if primary:
         paths.add(str(primary.path))
     exported = []
-    measured = {str(t.path): t.saved_conditions for t in traces}
+    measured = {str(t.path): t.saved_conditions for t in displayed}
     if primary:
         measured[str(primary.path)] = primary.saved_conditions
     for r in records:
@@ -129,20 +240,21 @@ def _read_display(records, view, kind, cache, *, resolve_options=True):
                              "metadata": {**copy.deepcopy(r.metadata), "csv_conditions": measured.get(str(r.path), {})}})
     x_name = (primary.x_name if actual["fixed_axis"] == primary.y_name else primary.y_name) if primary else view["x"]
     snapshot = {"mode": "map" if primary else "curve", "kind": kind, "signal": view["signal"],
-                "x_name": x_name, "x_unit": traces[0].x_unit if traces else "",
-                "y_unit": traces[0].y_unit if traces else primary.signal_unit if primary else "",
-                "records": exported, "traces": [{"path": str(t.path), "x": t.x.copy(), "y": t.y.copy(),
-                "direction": t.direction, "condition": t.condition, "reversal_warning": t.reversal_warning.copy()} for t in traces],
+                "x_name": x_name, "x_unit": traces[0].x_unit if traces else
+                (primary.x_unit if x_name == primary.x_name else primary.y_unit) if primary else "",
+                "y_unit": traces[0].y_unit if traces else left_unit if view["normalization"] == "raw" else "",
+                "records": exported, "traces": [_trace_snapshot(t) for t in traces],
                 "warnings": list(warnings), "view": actual,
-                "_coverage_paths": sorted({str(t.path) for t in traces if np.any(np.isfinite(t.x) & np.isfinite(t.y))})}
+                "_coverage_paths": sorted({str(t.path) for t in displayed if np.any(np.isfinite(t.x) & np.isfinite(t.y))})}
+    if secondary is not None:
+        secondary["x_name"] = x_name
+        snapshot["cut_secondary"] = secondary
     if primary:
+        snapshot["cut_signal"] = cut_signal
         snapshot["map"] = {"path": str(primary.path), "x_name": primary.x_name, "y_name": primary.y_name,
                            "x_unit": primary.x_unit, "y_unit": primary.y_unit, "signal_unit": primary.signal_unit,
                            "x": primary.x.copy(), "y": primary.y.copy(), "z": primary.z.copy()}
     # Export serialization can run concurrently; nobody may mutate published data.
-    for trace in snapshot["traces"]:
-        trace["x"].setflags(write=False)
-        trace["y"].setflags(write=False)
     if primary:
         for key in ("x", "y", "z"):
             snapshot["map"][key].setflags(write=False)
@@ -232,7 +344,7 @@ class HistoryBackend(QtCore.QObject):
         self._expanded = False
         self._status, self._snapshot = "", None
         self._index_warnings = []
-        self._range_errors = {axis: "" for axis in ("x", "y", "color")}
+        self._range_errors = {axis: "" for axis in ("x", "y", "color", *_CUT_RANGE_AXES)}
         self._restore_warning = ""
         self._generation, self._revision = 0, 0
         self._index_active = self._plot_active = False
@@ -254,6 +366,7 @@ class HistoryBackend(QtCore.QObject):
         self._exporter = exporter or PngExportProcess(self)
         self._exporter.completed.connect(self._export_finished)
         self._export_job = None
+        self._deckcraft = None
         self._restore_limits = None
         self._last_signature = None
         self._layout = {"width": 1380, "height": 900, "x": 80, "y": 60, "fileWidth": 350, "cutHeight": 280}
@@ -277,6 +390,9 @@ class HistoryBackend(QtCore.QObject):
         self._plot.cutRequested.connect(self._map_clicked)
         self._timer = QtCore.QTimer(self)
         self._auto_refresh = autostart
+        # User switch: pause background polling (e.g. while a measurement is
+        # still appending) and keep the displayed preview until Refresh/F5.
+        self._live_refresh = self._settings.value("quick_history/auto_refresh", True, type=bool)
         self._timer.setSingleShot(True)
         self._timer.setInterval(4000)
         self._timer.timeout.connect(self._automatic_refresh)
@@ -284,13 +400,16 @@ class HistoryBackend(QtCore.QObject):
             QtCore.QTimer.singleShot(0, self.refresh)
 
     folder = QtCore.Property(str, lambda s: str(s._folder), notify=changed)
+    deckCraftEnabled = QtCore.Property(bool, lambda s: s._deckcraft is not None, notify=changed)
     following = QtCore.Property(bool, lambda s: s._follow, notify=changed)
     dark = QtCore.Property(bool, lambda s: s._dark, notify=changed)
+    autoRefresh = QtCore.Property(bool, lambda s: s._live_refresh, notify=changed)
     measurementTypes = QtCore.Property("QVariantList", lambda s: [{"key": k, "label": v} for k, v in MEASUREMENT_TYPES.items()], constant=True)
     currentType = QtCore.Property(str, lambda s: s._kind, notify=changed)
     files = QtCore.Property("QVariantList", lambda s: s._files, notify=filesChanged)
     fileModel = QtCore.Property(QtCore.QObject, lambda s: s._file_model, constant=True)
-    state = QtCore.Property("QVariantMap", lambda s: dict(s._views[s._kind]), notify=changed)
+    state = QtCore.Property("QVariantMap", lambda s: {k: v for k, v in s._views[s._kind].items()
+                                                      if k not in (_COLOR_PROFILES, _CUT_RANGE_PROFILES)}, notify=changed)
     search = QtCore.Property(str, lambda s: s._search, notify=searchChanged)
     date = QtCore.Property(str, lambda s: s._date, notify=changed)
     dates = QtCore.Property("QVariantList", lambda s: ["All dates"] + s._catalog()["dates"][s._kind], notify=changed)
@@ -300,9 +419,7 @@ class HistoryBackend(QtCore.QObject):
     statusDetails = QtCore.Property(str, lambda s: "\n".join(dict.fromkeys([*s._index_warnings, *s._status.splitlines()])), notify=changed)
     selectedCount = QtCore.Property(int, lambda s: len(s._selected()), notify=changed)
     typeFileCount = QtCore.Property(int, lambda s: s._catalog()["counts"][s._kind], notify=changed)
-    traceCount = QtCore.Property(int, lambda s: sum(len(p["traces"]) for p in s._snapshot["panels"].values())
-                                if s._snapshot and s._snapshot.get("panels") else
-                                len(s._snapshot.get("traces", [])) if s._snapshot else 0, notify=changed)
+    traceCount = QtCore.Property(int, lambda s: s._trace_count(), notify=changed)
     emptyState = QtCore.Property("QVariantMap", lambda s: s._cached_ui("empty", s._empty_state), notify=changed)
     selectionSummary = QtCore.Property(str, lambda s: s._cached_ui("selection", s._selection_summary), notify=changed)
     hiddenSelectedCount = QtCore.Property(int, lambda s: len({str(r.path) for r in s._selected()} -
@@ -318,6 +435,8 @@ class HistoryBackend(QtCore.QObject):
     yChoices = QtCore.Property("QVariantList", lambda s: ["None (1D)"] + [a for a in s._available["axes"]
         if a != "Step Index" and a != s._views[s._kind]["x"]], notify=changed)
     signalChoices = QtCore.Property("QVariantList", lambda s: list(s._available["signals"]), notify=changed)
+    cutLeftSignalChoices = QtCore.Property("QVariantList", lambda s: s._cut_signal_choices("cut_signal_y1"), notify=changed)
+    cutSignalChoices = QtCore.Property("QVariantList", lambda s: s._cut_signal_choices("cut_signal_y2"), notify=changed)
     choiceNote = QtCore.Property(str, lambda s: s._available.get("note", ""), notify=changed)
     mapSources = QtCore.Property("QVariantList", lambda s: [{"path": str(r.path), "label": r.path.name} for r in s._selected()], notify=changed)
     hasMap = QtCore.Property(bool, lambda s: bool(s._snapshot and s._snapshot.get("map")), notify=changed)
@@ -340,6 +459,19 @@ class HistoryBackend(QtCore.QObject):
             return
         self._dark = bool(dark)
         self._settings.setValue("quick/theme/dark", self._dark)
+        self.changed.emit()
+
+    @QtCore.Slot(bool)
+    def setAutoRefresh(self, enabled):
+        if self._live_refresh == bool(enabled):
+            return
+        self._live_refresh = bool(enabled)
+        self._settings.setValue("quick_history/auto_refresh", self._live_refresh)
+        if not self._live_refresh:
+            self._timer.stop()
+        elif self._auto_refresh and not self._closed:
+            # Catch up at once with whatever was written while paused.
+            self._automatic_refresh()
         self.changed.emit()
 
     def _empty_state(self):
@@ -441,7 +573,22 @@ class HistoryBackend(QtCore.QObject):
             return False
         if "_coverage_paths" in snapshot:
             return bool(snapshot["_coverage_paths"])
-        return any(np.any(np.isfinite(t['x']) & np.isfinite(t['y'])) for t in snapshot.get('traces', []))
+        return any(np.any(np.isfinite(t['x']) & np.isfinite(t['y']))
+                   for group in (snapshot, snapshot.get('cut_secondary', {})) for t in group.get('traces', []))
+
+    def _trace_count(self):
+        snapshot = self._snapshot or {}
+        if snapshot.get("panels"):
+            return sum(len(panel["traces"]) for panel in snapshot["panels"].values())
+        return len(snapshot.get("traces", [])) + len(snapshot.get("cut_secondary", {}).get("traces", []))
+
+    def _cut_signal_choices(self, key):
+        if self._kind != "map_2d" or not self.hasMap:
+            return []
+        view = self._views[self._kind]
+        saved = view[key]
+        excluded = _left_cut_signal(view) if key == "cut_signal_y2" else ""
+        return [signal for signal in dict.fromkeys([*self._available["signals"], saved]) if signal and signal != excluded]
 
     def _coordinate_options(self):
         from app.analysis_coordinates import coordinate_options
@@ -469,7 +616,7 @@ class HistoryBackend(QtCore.QObject):
         available = ", ".join(item['label'] for item in self._coordinate_options()[:12])
         if len(values) > 12:
             available += f", … ({len(values)} values)"
-        return ("No exact measured cut at this coordinate.\nChoose a measured value above or click a map cell."
+        return ("No exact measured cut at this coordinate.\nEnter a measured value above or click a map cell."
                 + ("\nAvailable " + self.state["fixed_axis"] + ": " + available if available else ""))
 
     @QtCore.Slot(str, result=str)
@@ -553,7 +700,8 @@ class HistoryBackend(QtCore.QObject):
         y_index = self._range_y_index()
         result = {"x": {"auto": not view.get("manual_x", False), "bounds": list(map(float, view["xlim"]))},
                 "y": {"auto": not view.get("manual_y", [False])[y_index], "bounds": list(map(float, view["ylim"][y_index]))},
-                "color": {"auto": view.get("clim_auto", True), "bounds": list(map(float, view["clim"]))}}
+                "color": {"auto": view.get("clim_auto", True), "bounds": list(map(float, view["clim"])),
+                          "signal": self._snapshot.get("signal", "") if self.hasMap else ""}}
         channels = self._plot.channels()
         selected = self._range_channel()
         y_label = self._plot.yLabel
@@ -571,13 +719,79 @@ class HistoryBackend(QtCore.QObject):
             unit = label.rsplit(" (", 1)[1][:-1] if " (" in label and label.endswith(")") else ""
             if axis == 'y' and normalized:
                 unit = ''
-            result[axis].update(error=self._range_errors[axis], title=label, unit=unit)
+            result[axis].update(error=self._range_errors[axis], title=label, unit=unit,
+                                reversed=view.get(MAP_REVERSAL_KEYS[axis], False))
+        if self.hasMap:
+            for axis in ("x", "y"):
+                result[axis]["coordinate"] = self._snapshot["map"][axis + "_name"]
+            cut = self._cut.captureView()
+            mode = self._snapshot.get("view", {}).get("normalization", "raw")
+            for index, (axis, channel) in enumerate(zip(_CUT_RANGE_AXES, self._cut.channels())):
+                panel = self._snapshot if index == 0 else self._snapshot.get("cut_secondary", {})
+                unit = panel.get("y_unit", "") if mode == "raw" else ""
+                result[axis] = {"auto": not cut["manual_y"][index], "bounds": cut["ylim"][index],
+                                "signal": channel, "title": self._cut.channelLabel(channel), "unit": unit,
+                                "error": self._range_errors[axis], "reversed": False}
         return result
+
+    @QtCore.Slot(str, bool)
+    def setRangeReversed(self, axis, reverse):
+        if self._kind == "map_2d" and self.hasMap:
+            self._plot.set_range_reversed(axis, reverse)
+
+    @QtCore.Slot()
+    def matchCutYRanges(self):
+        if (not self.hasMap or not self.cutReady or len(self._cut.channels()) != 2
+                or any(self._range_errors[axis] for axis in _CUT_RANGE_AXES)):
+            return
+        left, right = self._cut.captureView()["ylim"]
+        span = left[1] - left[0]
+        if right[1] - right[0] != span:
+            midpoint = right[0] * 0.5 + right[1] * 0.5
+            right = [midpoint - span * 0.5, midpoint + span * 0.5]
+        if (not np.isfinite(span) or not all(np.isfinite(right)) or right[0] >= right[1]
+                or not np.isclose(right[1] - right[0], span, rtol=1e-6, atol=0)):
+            self._status = "The left Y span cannot be represented at the right Y midpoint."
+            self.changed.emit()
+            return
+        self._status = "Matched the right Y span to the left."
+        self._cut.applyView({"ylim": [left, right], "manual_y": [True, True]})
+        self.changed.emit()
+
+    @QtCore.Slot(int, str)
+    def shiftCutRightY(self, direction, step_text):
+        if (not self.hasMap or not self.cutReady or len(self._cut.channels()) != 2
+                or self._range_errors["cut_y2"] or direction not in (-1, 1)):
+            return
+        view = self._cut.captureView()
+        left, (low, high) = view["ylim"]
+        span = high - low
+        try:
+            step = float(step_text) if step_text.strip() else span / 10
+            if not np.isfinite(step) or step <= 0:
+                raise ValueError
+        except ValueError:
+            self._status = "Enter a positive, finite right Y step."
+            self.changed.emit()
+            return
+        offset = direction * step
+        bottom, top = low + offset, high + offset
+        if (not all(np.isfinite([bottom, top, span])) or bottom == low or top == high
+                or not np.isclose(top - bottom, span, rtol=1e-6, atol=0)):
+            self._status = "This step cannot shift both right Y limits while preserving their span."
+        else:
+            self._status = f"Shifted both right Y limits by {offset:+g}."
+            self._cut.applyView({"ylim": [left, [bottom, top]], "manual_y": [view["manual_y"][0], True]})
+        self.changed.emit()
 
     @QtCore.Slot(str, bool, str, str)
     def setRange(self, axis, automatic, low, high):
         try:
-            if axis not in ("x", "y", "color"):
+            if axis not in self._range_errors:
+                return
+            cut = axis in _CUT_RANGE_AXES
+            plot = self._cut if cut else self._plot
+            if cut and (not self.hasMap or _CUT_RANGE_AXES.index(axis) >= len(plot.channels())):
                 return
             values = [float(low), float(high)] if not automatic else None
             if values and (not all(np.isfinite(values)) or values[0] >= values[1]):
@@ -589,14 +803,14 @@ class HistoryBackend(QtCore.QObject):
             if axis == "color":
                 self._plot.autoColorLimits() if automatic else self._plot.setColorLimits(*values)
             else:
-                view = self._plot.captureView()
+                view = plot.captureView()
                 if axis == "x":
                     view.update(manual_x=not automatic)
                     if values:
                         view["xlim"] = values
                 else:
-                    index = self._range_y_index()
-                    channels = self._plot.channels()
+                    index = _CUT_RANGE_AXES.index(axis) if cut else self._range_y_index()
+                    channels = plot.channels()
                     indices = (range(len(channels)) if view.get('layout') == 'overlay' and view.get('overlay_axis') == 'shared'
                                else [index])
                     for i in indices:
@@ -606,7 +820,7 @@ class HistoryBackend(QtCore.QObject):
                         if channels[i] in view.get("channel_views", {}):
                             view["channel_views"][channels[i]].update(
                                 manual_y=[not automatic], ylim=view["ylim"][i])
-                self._plot.applyView(view)
+                plot.applyView(view)
             self._remember_plot_view()
         except (ValueError, TypeError) as exc:
             self._range_errors[axis] = str(exc)
@@ -620,9 +834,19 @@ class HistoryBackend(QtCore.QObject):
             self._settings.setValue("quick_history/layout", json.dumps(self._layout))
 
     def _remember_plot_view(self):
-        if self._snapshot and not self._publishing:
+        if self._snapshot and self._snapshot.get("kind") == self._kind and not self._publishing:
             previous = self._views[self._kind]
             updated = self.capture_view()
+            if self.hasMap:
+                # The displayed map can still receive edits while the selected
+                # signal is loading. Save its colors to the displayed signal.
+                signal = updated.pop("signal")
+                previous[_COLOR_PROFILES][signal] = _map_color_settings(updated)
+                for key in _MAP_COLOR_KEYS:
+                    updated.pop(key, None)
+                mode = self._snapshot["view"]["normalization"]
+                by_mode = previous[_CUT_RANGE_PROFILES]
+                by_mode[mode] = {**by_mode.get(mode, {}), **updated.pop(_CUT_Y_VIEWS)}
             if self._kind == "bfield_transport":
                 updated["layout"] = self._plot.layout
                 updated["signal"] = self._plot.channel
@@ -657,9 +881,7 @@ class HistoryBackend(QtCore.QObject):
                 self._kind = "vds_sweep"
             for kind in MEASUREMENT_TYPES:
                 saved_view = state.get("views", {}).get(kind, {})
-                self._views[kind] = {**_defaults(kind), **saved_view}
-                if "signal" in saved_view and "signal_explicit" not in saved_view:
-                    self._views[kind]["signal_explicit"] = True
+                self._views[kind] = _loaded_view(kind, saved_view)
                 self._checked[kind] = set(state.get("checks", {}).get(kind, state.get("checked", [])))
             self._set_search(state.get("search", ""))
             self._date = state.get("date", "All dates")
@@ -786,6 +1008,9 @@ class HistoryBackend(QtCore.QObject):
                     self._status = f"{value} is not available for the current selected data and filters"
                     self.changed.emit()
                     return
+            if key in ("cut_signal_y1", "cut_signal_y2"):
+                if not isinstance(value, str) or value and value not in self._cut_signal_choices(key):
+                    return
             if key == "normalization" and value not in ("raw", "max_abs", "min_max"):
                 return
             if key == "direction" and value not in ("All", "forward", "backward", "unknown"):
@@ -804,20 +1029,24 @@ class HistoryBackend(QtCore.QObject):
                 self.save_state()
             if self._views[self._kind][key] == value and not (key == "signal" and (self._views[self._kind].get("four_channels") or self._views[self._kind].get("layout") in ("overlay", "two"))):
                 return
-            self._views[self._kind][key] = value
+            view = self._views[self._kind]
+            view[key] = value
+            if key in ("signal", "cut_signal_y1") and view.get("cut_signal_y2") == _left_cut_signal(view):
+                view["cut_signal_y2"] = ""
             if key == "signal":
                 # The signal selector returns a restored overview to the
                 # requested single channel; the saved overview is explicit.
                 self._views[self._kind]["four_channels"] = False
                 self._views[self._kind]["layout"] = "single"
-                self._views[self._kind]["clim_auto"] = True
                 # These programmatic resets emit viewChanged while the plot
                 # still contains the previous signal. Do not capture that
                 # stale view over the requested worker state.
                 with QtCore.QSignalBlocker(self._plot):
                     self._plot.layout = "single"
                     self._plot.fourChannels = False
-                    self._plot.autoColorLimits()
+                    if self._kind != "map_2d":
+                        self._views[self._kind]["clim_auto"] = True
+                        self._plot.autoColorLimits()
             if key in ("x", "map_y"):
                 self._views[self._kind]["auto_axes"] = False
             self._schedule_plot()
@@ -864,6 +1093,8 @@ class HistoryBackend(QtCore.QObject):
         self._search_timer.stop()
         self.save_state()
         self._folder = folder
+        if self._deckcraft is not None:
+            self._deckcraft.set_root(folder)
         self._generation += 1
         self._revision += 1
         self._records, self._files, self._snapshot = [], [], None
@@ -871,9 +1102,10 @@ class HistoryBackend(QtCore.QObject):
         self._available = dict(signals=[], axes=[], note="Select saved files to see available signals and coordinates.")
         self._file_rows = {}
         self._index_warnings = []
-        self._range_errors = {axis: "" for axis in ("x", "y", "color")}
+        self._range_errors = {axis: "" for axis in ("x", "y", "color", *_CUT_RANGE_AXES)}
         self._last_signature = None
         self._load_state()
+        self._plot.title = ""
         self._plot.setTraces([])
         self._cut.setTraces([])
         self.filesChanged.emit()
@@ -932,7 +1164,7 @@ class HistoryBackend(QtCore.QObject):
         self._plot_pending = False
         self._plot_active = True
         ticket = (self._generation, self._revision)
-        records, view, kind = self._selected(), dict(self._views[self._kind]), self._kind
+        records, view, kind = self._selected(), self.state, self._kind
         self._pool.start(_Worker("plot", ticket, lambda: _read_display(records, view, kind, self._cache), self._signals))
 
     @QtCore.Slot(str, object, object, str)
@@ -966,7 +1198,7 @@ class HistoryBackend(QtCore.QObject):
             if self._index_pending and not self._closed:
                 self._index_pending = False
                 self.refresh()
-            elif self._auto_refresh and not self._closed:
+            elif self._auto_refresh and self._live_refresh and not self._closed:
                 # A slow scan must finish before the next polling interval
                 # begins; automatic refresh never builds a pending backlog.
                 self._timer.start()
@@ -981,6 +1213,7 @@ class HistoryBackend(QtCore.QObject):
                 if error:
                     self._snapshot = None
                     self._available = dict(signals=[], axes=[], note="Cannot read the selected data. Open Details for the reason.")
+                    self._plot.title = ""
                     self._plot.setTraces([])
                     self._cut.setTraces([])
                     self._status = error
@@ -991,14 +1224,28 @@ class HistoryBackend(QtCore.QObject):
         self.busyChanged.emit()
         self.changed.emit()
 
-    def _publish(self, snapshot, traces, primary):
+    def _publish(self, snapshot, _traces, primary):
         self._publishing = True
+        previous_signal = self._snapshot.get("signal", "") if self.hasMap else ""
+        previous_left = self._snapshot.get("cut_signal", previous_signal) if self.hasMap else ""
+        previous_right = (self._snapshot or {}).get("cut_secondary", {}).get("signal", "")
+        left_signal = snapshot.get("cut_signal", snapshot["signal"])
+        secondary = snapshot.get("cut_secondary")
+        right_signal = secondary["signal"] if secondary else ""
+        if previous_signal != (snapshot["signal"] if primary else ""):
+            self._range_errors["color"] = ""
+        if previous_left != (left_signal if primary else ""):
+            self._range_errors["cut_y"] = ""
+        if previous_right != right_signal:
+            self._range_errors["cut_y2"] = ""
         self._snapshot = snapshot
         choices = snapshot.get("choices")
         if choices is not None:
             self._available = choices
             resolved_keys = ("signal", "x", "map_y", "primary_path", "fixed_axis", "fixed_value")
-            if self._kind == "bfield_transport":
+            if self._kind == "map_2d":
+                resolved_keys += ("cut_signal_y1", "cut_signal_y2")
+            elif self._kind == "bfield_transport":
                 resolved_keys += ("layout", "four_channels", "overlay_channels")
             for key in resolved_keys:
                 if key in snapshot["view"]:
@@ -1009,21 +1256,36 @@ class HistoryBackend(QtCore.QObject):
             self._views[self._kind].update({k: snapshot["view"][k] for k in
                                            ("x", "map_y", "primary_path", "fixed_axis", "fixed_value")})
         # Use the same semantic legends as analysis PNGs.
-        labels = comparison_labels(snapshot["records"], snapshot["traces"])
-        rows = [{"x": t.x, "y": t.y, "label": " · ".join(dict.fromkeys(label.split(" · "))), "direction": t.direction, "reversal_warning": t.reversal_warning} for t, label in zip(traces, labels)]
+        rows = _plot_rows(snapshot["records"], snapshot["traces"], left_signal if secondary else "")
         if snapshot.get("panels"):
             rows = []
             for channel, panel in snapshot["panels"].items():
                 labels = comparison_labels(panel["records"], panel["traces"])
                 rows.extend({**t, "label": label, "channel": channel}
                             for t, label in zip(panel["traces"], labels))
-        x_label = self.axisLabel(snapshot["x_name"]) if snapshot["x_name"] == "B_measured_T" else snapshot["x_name"] + (f" ({snapshot['x_unit']})" if snapshot["x_unit"] else "")
-        y_label = comparison_y_label(snapshot["signal"], snapshot["y_unit"], snapshot["view"]["normalization"])
+        # Label the column the X values were really read from (for example the
+        # field sampled at the Keithley reading) when every trace agrees.
+        shown = [t for p in snapshot["panels"].values() for t in p["traces"]] if snapshot.get("panels") else snapshot["traces"]
+        sources = {t.get("x_name") or snapshot["x_name"] for t in shown}
+        x_source = sources.pop() if len(sources) == 1 else snapshot["x_name"]
+        x_label = self.axisLabel(x_source) if x_source == "B_measured_T" else x_source + (f" ({snapshot['x_unit']})" if snapshot["x_unit"] else "")
+        y_label = comparison_y_label(left_signal, snapshot["y_unit"], snapshot["view"]["normalization"])
+        self._plot.title = f"{snapshot['signal']} heatmap · {primary.x_name} × {primary.y_name}" if primary else ""
         if primary:
+            fixed_axis = 'x' if snapshot["view"]["fixed_axis"] == primary.x_name else 'y'
+            fixed_value = snapshot["view"]["fixed_value"]
+            guide = ((fixed_axis, fixed_value) if self._cut_has_data()
+                     and fixed_value in snapshot["map"][fixed_axis] else None)
             self._plot.setHeatmap(snapshot["map"], primary.x_name + (f" ({primary.x_unit})" if primary.x_unit else ""),
                                   primary.y_name + (f" ({primary.y_unit})" if primary.y_unit else ""),
-                                  snapshot["signal"] + (f" ({primary.signal_unit})" if primary.signal_unit else ""))
-            self._cut.setTraces(rows, x_label, y_label)
+                                  snapshot["signal"] + (f" ({primary.signal_unit})" if primary.signal_unit else ""),
+                                  cut_guide=guide)
+            cut_labels = {}
+            if secondary:
+                rows.extend(_plot_rows(snapshot["records"], secondary["traces"], right_signal))
+                cut_labels = {left_signal: y_label,
+                              right_signal: comparison_y_label(right_signal, secondary["y_unit"], snapshot["view"]["normalization"])}
+            self._cut.setTraces(rows, x_label, y_label, cut_labels)
             self._passes = [f"{p:g}" for p in primary.passes]
         else:
             panel_labels = {c: comparison_y_label(c, p["y_unit"], snapshot["view"]["normalization"])
@@ -1034,25 +1296,46 @@ class HistoryBackend(QtCore.QObject):
             self._plot.setTraces(rows, x_label, y_label, panel_labels)
             self._cut.setTraces([])
             self._passes = []
-        if hasattr(self._plot, "setColorMap"):
-            self._plot.setColorMap(snapshot["view"].get("cmap", "RdBu_r"))
-        view = self._restore_limits or self._views[self._kind]
+        restoring = self._restore_limits is not None
+        view = self._restore_limits if restoring else self._views[self._kind]
         self._restore_limits = None
         # setTraces deliberately retains zoom during data refresh. Clear it
         # here before applying this measurement type's own saved viewport.
         self._plot.home()
         self._cut.home()
         if primary:
-            map_view = {k: v for k, v in view.items() if k in ("map_xlim", "map_ylim", "clim", "clim_auto", "cmap")}
-            map_view.update(manual_x=view.get("manual_map_x", False), manual_y=[view.get("manual_map_y", False)],
-                            four_channels=False, signal=view["signal"])
+            signal = snapshot["signal"]
+            profile = self._views[self._kind][_COLOR_PROFILES].get(signal, {})
+            map_view = {k: view[k] for k in _MAP_AXIS_KEYS if k in view}
+            map_view.update(_map_color_settings(profile))
+            map_view.update(map_xlim=view.get("map_xlim"), map_ylim=view.get("map_ylim"),
+                            manual_x=view.get("manual_map_x", not view.get("map_x_auto", True)),
+                            manual_y=[view.get("manual_map_y", not view.get("map_y_auto", True))],
+                            four_channels=False, signal=signal)
             self._plot.applyView(map_view)
-            self._cut.applyView({**{k: v for k, v in view.items() if k in ("xlim", "ylim", "manual_x", "manual_y")},
-                                 "four_channels": False, "signal": view["signal"]})
+            self._apply_cut_view(view, left_signal, right_signal, restoring=restoring)
+        elif self._kind == "map_2d":
+            self._plot.applyView({k: v for k, v in view.items() if k not in _MAP_VIEW_KEYS and k != _COLOR_PROFILES})
         else:
             self._plot.applyView(view)
         self._publishing = False
         self._status = "\n".join([*snapshot["warnings"], *([self._restore_warning] if self._restore_warning else [])]) or f"{len(snapshot['records'])} source files · {self.traceCount} traces"
+
+    def _apply_cut_view(self, view, signal, right_signal, *, restoring):
+        stored_profiles = self._views[self._kind][_CUT_RANGE_PROFILES]
+        mode = self._snapshot["view"]["normalization"]
+        profiles = view.get(_CUT_Y_VIEWS, stored_profiles.get(mode, {}))
+        channels = [signal, right_signal] if right_signal else [signal]
+        ranges = [profiles.get(channel, {}) for channel in channels]
+        if ((restoring or not stored_profiles) and signal == _left_cut_signal(view)
+                and _CUT_Y_VIEWS not in view and _valid_cut_limits(view)):
+            # A prior one-signal saved view stores its only range at the top level.
+            ranges[0] = {key: view[key] for key in ("ylim", "manual_y") if key in view}
+        limits = {key: view[key] for key in ("xlim", "manual_x") if key in view}
+        limits.update(ylim=[item.get("ylim") for item in ranges],
+                      manual_y=[item.get("manual_y", [bool(item.get("ylim"))])[0] for item in ranges])
+        self._cut.applyView({**limits, "layout": "overlay" if right_signal else "single",
+                             "overlay_channels": channels, "overlay_axis": "dual", "signal": signal})
 
     def _coordinates(self):
         if not self._snapshot or not self._snapshot.get("map"):
@@ -1061,17 +1344,26 @@ class HistoryBackend(QtCore.QObject):
         return [float(v) for v in data["y"] if np.isfinite(v)] if self.state["fixed_axis"] == data["y_name"] else [float(v) for v in data["x"] if np.isfinite(v)]
 
     def capture_view(self):
-        view = dict(self._views[self._kind])
+        view = self.state
         if self.hasMap:
-            view.update(self._cut.captureView())
+            cut = self._cut.captureView()
+            view.update(xlim=cut["xlim"], manual_x=cut["manual_x"],
+                        ylim=cut["ylim"][0], manual_y=cut["manual_y"][:1])
+            view[_CUT_Y_VIEWS] = {channel: {"ylim": cut["ylim"][i], "manual_y": [cut["manual_y"][i]]}
+                                  for i, channel in enumerate(self._cut.channels())}
             mapping = self._plot.captureView()
-            for key in ("map_xlim", "map_ylim", "clim", "clim_auto", "cmap"):
+            for key in _MAP_VIEW_KEYS:
                 if key in mapping:
                     view[key] = mapping[key]
             view["manual_map_x"] = mapping.get("manual_x", False)
             view["manual_map_y"] = mapping.get("manual_y", [False])[0]
+            view["signal"] = self._snapshot.get("signal", view["signal"])
         else:
-            view.update(self._plot.captureView())
+            plotted = self._plot.captureView()
+            if self._kind == "map_2d":
+                view.update({k: v for k, v in plotted.items() if k not in _MAP_VIEW_KEYS})
+            else:
+                view.update(plotted)
         # Matplotlib exports a single comparison axis; Quick keeps a list for
         # the optional four-panel live display.
         if not view.get("four_channels") and view.get("ylim") and isinstance(view["ylim"][0], (list, tuple)):
@@ -1082,6 +1374,10 @@ class HistoryBackend(QtCore.QObject):
         if not self.exportReady:
             raise ValueError("Wait for the selected files and display settings to finish loading")
         view = self.capture_view()
+        if self.hasMap:
+            for key in ("channel_views", "channel_order", "overlay_channels", "overlay_axis"):
+                view.pop(key, None)
+            view.update(layout="single", four_channels=False)
         result = {**self._snapshot, "view": view}
         if result.get("panels"):
             result["panels"] = {c: {**panel, "view": {**view, **view["channel_views"][c]}}
@@ -1116,6 +1412,48 @@ class HistoryBackend(QtCore.QObject):
         self.changed.emit()
 
     @QtCore.Slot(str)
+    def connectDeckCraft(self, deck_url=""):
+        try:
+            if self._deckcraft is None:
+                from app.quick.deckcraft_service import DeckCraftService
+                service = DeckCraftService(self)
+                service.set_root(self._folder)
+                service.viewRequested.connect(self._restore_deckcraft_plot, QtCore.Qt.ConnectionType.QueuedConnection)
+                service.statusMessage.connect(self._deckcraft_status, QtCore.Qt.ConnectionType.QueuedConnection)
+                service.start()
+                self._deckcraft = service
+            if deck_url:
+                path = QtCore.QUrl(deck_url).toLocalFile()
+                if not path or Path(path).suffix.lower() not in {".deckcraft", ".pptx"}:
+                    raise ValueError("Choose a local DeckCraft or PowerPoint presentation")
+                self._deckcraft.launch(Path(path))
+            self._status = "Connecting to DeckCraft…"
+        except (ImportError, OSError, ValueError, RuntimeError) as exc:
+            self._status = "DeckCraft: " + str(exc)
+        self.changed.emit()
+
+    @QtCore.Slot()
+    def disconnectDeckCraft(self):
+        service, self._deckcraft = self._deckcraft, None
+        if service is not None:
+            service.close()
+            service.deleteLater()
+        self._status = "DeckCraft disconnected"
+        self.changed.emit()
+
+    @QtCore.Slot(str)
+    def _restore_deckcraft_plot(self, path):
+        if not self._closed and self.sender() is self._deckcraft and self._deckcraft is not None:
+            self.restoreView(path)
+            self.focusRequested.emit()
+
+    @QtCore.Slot(str)
+    def _deckcraft_status(self, message):
+        if not self._closed and self.sender() is self._deckcraft and self._deckcraft is not None:
+            self._status = message
+            self.changed.emit()
+
+    @QtCore.Slot(str)
     def restoreView(self, path):
         try:
             if path.startswith("file:"):
@@ -1124,6 +1462,16 @@ class HistoryBackend(QtCore.QObject):
             if payload.get("schema") != "transport_plot_view_v1":
                 raise ValueError("Unsupported plot-view format")
             view, sources = payload["view"], payload["sources"]
+            if view.get("kind") == "map_2d":
+                left = view.get("cut_signal_y1", "")
+                right = view.get("cut_signal_y2", "")
+                if any(not isinstance(signal, str) or signal and signal not in SIGNAL_COLUMNS for signal in (left, right)):
+                    raise ValueError("Measured cut requires supported Y signals")
+                if right and right == _left_cut_signal(view):
+                    raise ValueError("Measured cut requires distinct Y signals")
+                limits = view.get(_CUT_Y_VIEWS, {})
+                if not isinstance(limits, dict) or any(not _valid_cut_limits(item) for item in limits.values()):
+                    raise ValueError("Measured cut Y limits must be finite and increasing")
             if view.get("layout") in ("overlay", "two"):
                 order = view.get("overlay_channels")
                 if (not isinstance(order, list) or len(order) != 2 or len(set(order)) != 2
@@ -1148,15 +1496,31 @@ class HistoryBackend(QtCore.QObject):
             self.setFolder(os.path.commonpath([str(p.parent) for p in paths]))
             self._kind = view["kind"]
             self._checked[self._kind] = {str(p) for p in paths}
-            if "signal" in view and "signal_explicit" not in view:
-                view["signal_explicit"] = True
-            self._views[self._kind] = {**_defaults(self._kind), **view}
+            restored = _loaded_view(self._kind, view)
+            if self._kind == "map_2d":
+                restored[_COLOR_PROFILES] = {**self._views[self._kind][_COLOR_PROFILES],
+                                             **restored[_COLOR_PROFILES]}
+                previous = self._views[self._kind][_CUT_RANGE_PROFILES]
+                incoming = restored[_CUT_RANGE_PROFILES]
+                merged = {mode: {**previous.get(mode, {}), **incoming.get(mode, {})}
+                          for mode in previous.keys() | incoming.keys()}
+                if _CUT_Y_VIEWS not in view and _valid_cut_limits(view):
+                    mode = restored["normalization"]
+                    merged.setdefault(mode, {})[_left_cut_signal(restored)] = {"ylim": view["ylim"],
+                                                                            "manual_y": view.get("manual_y", [True])}
+                restored[_CUT_RANGE_PROFILES] = merged
+            self._views[self._kind] = restored
             self._set_search("")
             self._date = "All dates"
             self._restore_limits = view
             changed = [p.name for p, source in zip(paths, sources) if source.get("fingerprint") and tuple(source["fingerprint"]) != (p.stat().st_mtime_ns, p.stat().st_size)]
             self._restore_warning = "Source files changed since export: " + ", ".join(changed) if changed else ""
             self._status = "View restored" + ("; " + self._restore_warning if changed else "")
+            # A pending plot from the old selection must not consume restore
+            # limits before the refreshed index schedules the restored plot.
+            self._revision += 1
+            self._plot_pending = False
+            self._plot_dispatch.stop()
             self._last_signature = None
             self.refresh()
             self.changed.emit()
@@ -1168,13 +1532,16 @@ class HistoryBackend(QtCore.QObject):
         if self._search_timer.isActive():
             self._apply_search()
         self.save_state()
+        limits = self._restore_limits
+        if limits is None and self._snapshot and self._snapshot.get("kind") == self._kind:
+            limits = self.capture_view()
         return {"schema": "transport_analysis_session_v1", "folder": str(self._folder),
                 "custom_folder": None if self._follow else str(self._folder), "kind": self._kind,
                 "checked": sorted(set().union(*self._checked.values())), "checks": {k: sorted(v) for k, v in self._checked.items()},
                 "date": self._date, "search": self._search, "views": copy.deepcopy(self._views),
                 "scroll": self._scroll, "expanded": self._expanded,
                 "layout": dict(self._layout),
-                "limits": self.capture_view() if self._snapshot else None}
+                "limits": limits}
 
     def restore_session(self, state):
         if state.get("schema") != "transport_analysis_session_v1" or state.get("kind") not in MEASUREMENT_TYPES:
@@ -1187,15 +1554,19 @@ class HistoryBackend(QtCore.QObject):
         self._kind = state["kind"]
         for kind in MEASUREMENT_TYPES:
             saved_view = state.get("views", {}).get(kind, {})
-            self._views[kind] = {**_defaults(kind), **saved_view}
-            if "signal" in saved_view and "signal_explicit" not in saved_view:
-                self._views[kind]["signal_explicit"] = True
+            self._views[kind] = _loaded_view(kind, saved_view)
             self._checked[kind] = set(state.get("checks", {}).get(kind, state.get("checked", [])))
         self._date = state.get("date", "All dates")
         self._set_search(state.get("search", ""))
         self._scroll, self._expanded = float(state.get("scroll", 0)), bool(state.get("expanded", False))
         self._layout.update(state.get("layout", {}))
         self._restore_limits = state.get("limits")
+        if (self._kind == "map_2d" and self._restore_limits
+                and self._restore_limits.get("map_y") != "None (1D)"
+                and any(key in self._restore_limits for key in _MAP_COLOR_KEYS)):
+            view = self._views[self._kind]
+            signal = self._restore_limits.get("signal", view["signal"])
+            view[_COLOR_PROFILES][signal] = _map_color_settings(self._restore_limits)
         self._last_signature = None
         self._filter()
         self._schedule_plot()
@@ -1238,6 +1609,8 @@ class HistoryBackend(QtCore.QObject):
         if self._closed:
             return
         self._closed = True
+        if self._deckcraft is not None:
+            self.disconnectDeckCraft()
         self._timer.stop()
         self._search_timer.stop()
         self._view_save_timer.stop()

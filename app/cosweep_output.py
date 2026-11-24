@@ -13,7 +13,7 @@ def map_filename_parts(params: CoParams, signal_chain: SignalChainSnapshot | dic
     parts = []
     for axis in swept + [axis for axis in available if axis not in swept]:
         prefix = fields[axis]
-        label = "E" if axis == "E-field" else axis
+        label = {"Doping": "D", "E-field": "E"}.get(axis, axis)
         unit = "" if axis in ("Doping", "E-field") else "V"
         start = getattr(params, f"{prefix}_start")
         if axis in swept:

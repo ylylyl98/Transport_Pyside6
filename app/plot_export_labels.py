@@ -7,7 +7,6 @@ import json
 import os
 import re
 
-from app.curve_history import MEASUREMENT_TYPES
 from app.saved_conditions import quantity
 from app.analysis_signals import numeric
 
@@ -315,6 +314,10 @@ def comparison_heading(records, signal, excluded=(), primary_path=""):
         devices = list(dict.fromkeys(identity(record)[0] for record in records if identity(record)[0]))
         title = " · ".join(filter(None, (" / ".join(devices), signal, f"{len(records)} runs")))
     common, _differences = _condition_groups(records, excluded)
+    return title, _comparison_detail(records, common, primary, excluded)
+
+
+def _comparison_detail(records, common, primary, excluded):
     detail = _compact_conditions(common)
     if len(records) > 1:
         detail = "Shared: " + detail if detail else ""
@@ -323,33 +326,64 @@ def comparison_heading(records, signal, excluded=(), primary_path=""):
             unique = _compact_conditions({key: value for key, value in selected.items() if key not in common})
             if unique:
                 detail = "\n".join(filter(None, (detail, "Map only: " + unique)))
-    return title, detail
+    return detail
 
 
-def captions(snapshot, automatic=False):
-    records = snapshot["records"]
-    devices = list(dict.fromkeys(identity(record)[0] for record in records if identity(record)[0]))
-    device = "/".join(devices) or "Saved data"
-    kind = MEASUREMENT_TYPES.get(snapshot["kind"], snapshot["kind"])
-    title = f"{device} · {identity(records[0])[1]} · {snapshot['signal']}" if automatic else f"{device} · {kind} comparison · {snapshot['signal']} · {len(records)} runs"
-    excluded = (snapshot["x_name"],)
-    if snapshot.get("map"):
-        excluded += (snapshot["map"]["x_name"], snapshot["map"]["y_name"])
-    common, differences = _condition_groups(records, excluded)
-    detail = _compact_conditions(common)
-    view = snapshot["view"]
-    if not automatic:
-        title, detail = comparison_heading(records, snapshot["signal"], excluded,
-                                           snapshot.get("map", {}).get("path", ""))
-    if snapshot.get("map") and view.get("fixed_value") is not None:
-        unit = snapshot["map"]["y_unit"] if view["fixed_axis"] == snapshot["map"]["y_name"] else snapshot["map"]["x_unit"]
-        detail = " · ".join(filter(None, (f"Cut: {view['fixed_axis']}={quantity(view['fixed_value'], unit)}", detail)))
+def measured_cut_signal(snapshot):
+    return snapshot.get("cut_signal") or snapshot["signal"]
+
+
+def cut_coordinate_label(snapshot, precision=12):
+    data, view = snapshot.get("map"), snapshot["view"]
+    axis = view.get("fixed_axis")
+    if not data or not axis or view.get("fixed_value") is None:
+        return ""
+    unit = data["y_unit"] if axis == data["y_name"] else data["x_unit"]
+    value = quantity(view["fixed_value"], unit, precision=precision)
+    return f"{axis}={value}" if value else ""
+
+
+def acquisition_status_label(records):
     statuses = sorted({str(record.get("status", "unknown")) for record in records} - {"finished", "complete", "completed"})
-    if statuses:
-        status = "/".join("Stopped / Partial" if s == "stopped" else "Failed / Partial" if s in {"error", "failed"} else s.title() for s in statuses)
-        title += f" · {status}"
+    return "/".join("Stopped / Partial" if s == "stopped" else "Failed / Partial" if s in {"error", "failed"} else s.title() for s in statuses)
+
+
+def captions(snapshot, automatic=False, *, cut_only=False):
+    records = snapshot["records"]
+    map_data = snapshot.get("map")
+    excluded = (snapshot["x_name"],)
+    if map_data:
+        excluded += (map_data["x_name"], map_data["y_name"])
+    common, differences = _condition_groups(records, excluded)
+    view = snapshot["view"]
+    title = measured_cut_signal(snapshot) if cut_only else snapshot["signal"]
     if automatic:
+        devices = dict.fromkeys(identity(record)[0] for record in records if identity(record)[0])
+        device = "/".join(devices) or "Saved data"
+        title = f"{device} · {identity(records[0])[1]} · {title}"
+        detail = _compact_conditions(common)
         differences = {}
+    else:
+        if cut_only and (secondary := snapshot.get("cut_secondary")):
+            title = f"{title} + {secondary['signal']}"
+        elif snapshot.get("panels"):
+            order = (view["overlay_channels"] if view.get("layout") in ("overlay", "two")
+                     else view.get("channel_order", snapshot["panels"]))
+            title = " + ".join(filter(None, order)) or title
+        primary = next((record for record in records if map_data and record["path"] == map_data.get("path")), None)
+        detail = _comparison_detail(records, common, primary, excluded)
+    coordinate = cut_coordinate_label(snapshot, precision=6 if automatic else 12)
+    if coordinate:
+        if cut_only and not automatic:
+            title += f" · {coordinate}"
+        else:
+            detail = " · ".join(filter(None, (f"Cut: {coordinate}", detail)))
+    status = acquisition_status_label(records)
+    if status:
+        if automatic:
+            title += f" · {status}"
+        else:
+            detail = " · ".join(filter(None, (status, detail)))
     return title, detail, differences
 
 

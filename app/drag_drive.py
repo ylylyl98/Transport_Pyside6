@@ -7,6 +7,16 @@ DUAL_SIGNALS = ('I_drag_X', 'I_drag_Y', 'I_drag_R', 'I_drive_X', 'I_drive_Y', 'I
 DUAL_COLUMNS = ('raw_drive_X', 'raw_drive_Y', *DUAL_SIGNALS)
 DUAL_UNITS = ('V', 'V', *('A',) * 6)
 CHANNEL_MAP = {'drag_x': 'ai0', 'drag_y': 'ai1', 'dc': 'ai2', 'drive_x': 'ai3', 'drive_y': 'ai4'}
+DRIVE_PREAMP_GAINS = {'SR551': 10., 'none': 1.}
+DRIVE_PREAMP_LABEL = 'Drive input uses a 10× voltage amplifier (SR551)'
+DRIVE_PREAMP_HELP = ('With the SR551 connected, the software divides the Drive input voltage by 10. '
+                     'Clear the box if the lock-in is wired directly across Rs (gain 1×).')
+DRIVE_RS_HELP = 'Enter the resistor across which the Drive voltage is measured. Current equals the voltage across Rs divided by Rs.'
+
+
+def drive_preamp_config(use_sr551):
+    preamp = 'SR551' if use_sr551 else 'none'
+    return {'drive_preamp': preamp, 'drive_preamp_gain': DRIVE_PREAMP_GAINS[preamp]}
 
 
 def measurement_mode(chain):
@@ -55,9 +65,13 @@ def verify_measurement_calibration(config, manager, settings):
         return result
     if mode in ('dual', 'single_drive'):
         result['series_resistance_ohm'] = _positive(result['series_resistance_ohm'], 'Series resistance')
-    if mode in ('dual', 'single_drive') and (result.get('drive_preamp', 'SR551') != 'SR551' or result.get('drive_preamp_gain', 10.) != 10.):
-        raise ValueError('This drive configuration requires SR551 fixed gain 10.')
-    result.update(drive_preamp='SR551', drive_preamp_gain=10., preamp_source='user configuration',
+        preamp = result.setdefault('drive_preamp', 'SR551')
+        if preamp not in DRIVE_PREAMP_GAINS:
+            raise ValueError(f'Unknown Drive preamp: {preamp}')
+        gain = DRIVE_PREAMP_GAINS[preamp]
+        if result.setdefault('drive_preamp_gain', gain) != gain:
+            raise ValueError(f'Drive preamp {preamp} requires gain {gain:g}.')
+    result.update(preamp_source='user configuration',
                   channel_map=(dict(CHANNEL_MAP) if mode == 'dual' else {mode[7:] + '_x': 'ai0', mode[7:] + '_y': 'ai1', 'dc': 'ai2'}))
     daq = manager.get_session('daq')
     needed = {0, 1} | ({2} if result.get('dc_enabled', True) else set()) | ({3, 4} if mode == 'dual' else set())
@@ -71,7 +85,7 @@ def verify_measurement_calibration(config, manager, settings):
         if values.get('input_config') not in (0, 1):
             raise RuntimeError(f'{role.title()} lock-in must use a voltage input (A or A-B).')
         if role == 'drive':
-            if values['input_config'] != 1:
+            if result['drive_preamp'] == 'SR551' and values['input_config'] != 1:
                 raise RuntimeError('SR551 requires Drive lock-in A-B input and both A/B output cables.')
             external = 2 if session.model == 'SR850' else 0
             if mode == 'dual' and values.get('ref_source') != external:

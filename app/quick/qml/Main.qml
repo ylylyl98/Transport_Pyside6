@@ -33,7 +33,7 @@ ApplicationWindow {
     readonly property bool narrow: width < 1050
     onNarrowChanged: if (narrow && showLog) narrowPage = 1
     property real parameterWidth: Math.max(360, Math.min(720, Number(backend.preference("parameterWidth", 520))))
-    property real instrumentWidth: Math.max(360, Math.min(560, Number(backend.preference("instrumentWidth", 400))))
+    property real instrumentWidth: Math.max(360, Math.min(560, Number(backend.preference("instrumentWidth", 360))))
     property var scrollPositions: ({})
     property int scrollMode: 0
     function openInstrumentPage(section) {
@@ -339,7 +339,8 @@ ApplicationWindow {
     Drawer {
         id: instrumentDrawer
         objectName: "instrumentDrawer"
-        width: window.narrow ? window.width : Math.min(500, window.width - 60)
+        width: instruments.section === 0 ? Math.min(window.instrumentWidth, window.width)
+                                        : window.narrow ? window.width : Math.min(500, window.width - 60)
         y: window.header.height
         height: window.height - window.header.height - measurementControls.height
         edge: Qt.RightEdge

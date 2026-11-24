@@ -21,7 +21,9 @@ class AnalysisPngExport(QtCore.QObject):
         self.job_id = None
         self.restore_view = None
         self.restore_sources = []
-        self.button = QtWidgets.QPushButton("Export PNG + CSV")
+        self.button = QtWidgets.QToolButton()
+        self.button.setText("Export PNG + CSV")
+        self.button.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         self.button.setAccessibleName("Export PNG and CSV with source information")
         self.menu = QtWidgets.QMenu(self.button)
         self.heatmap_action = self.menu.addAction("Heatmap only")
@@ -36,7 +38,7 @@ class AnalysisPngExport(QtCore.QObject):
         self.button.addAction(self.save_as_action)
         self.button.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.ActionsContextMenu)
         self.restore_button = QtWidgets.QPushButton("Restore view…")
-        self.button.clicked.connect(self._export_clicked)
+        self.button.clicked.connect(lambda: self._choose_export(False))
         self.restore_button.clicked.connect(self._choose_restore)
         self.update_actions()
 
@@ -47,8 +49,10 @@ class AnalysisPngExport(QtCore.QObject):
     def update_actions(self):
         ready = self._is_ready() if hasattr(self.page, "plot_timer") else False
         has_map = self.page._displayed_primary is not None
-        self.button.setMenu(self.menu if has_map else None)
-        self.button.setToolTip("Save PNG + CSV beside the source CSV, in its source-named folder with compact condition labels. "
+        menu = self.menu if has_map else None
+        if self.button.menu() is not menu:
+            self.button.setMenu(menu)
+        self.button.setToolTip("Save PNG + CSV in a folder named after the source CSV. "
                                "Unchanged exports are reused. Right-click for Save as. "
                                "CSV rows 1–3: Long Name, Units, Comments; values start at row 4.")
         self.button.setEnabled(ready and self.job_id is None)
@@ -57,10 +61,6 @@ class AnalysisPngExport(QtCore.QObject):
         self.both_action.setEnabled(self.heatmap_action.isEnabled() and self.cut_action.isEnabled())
         self.save_as_action.setEnabled(ready and self.job_id is None)
         self.restore_button.setEnabled(self.job_id is None)
-
-    def _export_clicked(self):
-        if self.button.menu() is None:
-            self._choose_export(False)
 
     def _snapshot(self):
         page = self.page
@@ -86,7 +86,10 @@ class AnalysisPngExport(QtCore.QObject):
                     "signal": page.signal_combo.currentText(), "x_name": x_name,
                     "x_unit": traces[0].x_unit if traces else "", "y_unit": traces[0].y_unit if traces else primary.signal_unit,
                     "records": records, "traces": [{"path": str(trace.path), "x": trace.x, "y": trace.y,
-                                                      "direction": trace.direction, "condition": trace.condition} for trace in traces],
+                                                      "direction": trace.direction, "condition": trace.condition,
+                                                      "reversal_warning": trace.reversal_warning,
+                                                      "quality_warning": list(trace.quality_warning),
+                                                      "x_name": trace.x_name} for trace in traces],
                     "warnings": list(page._plot_warnings),
                     "view": capture_view(page)}
         if primary:

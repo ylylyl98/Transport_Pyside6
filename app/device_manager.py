@@ -93,6 +93,7 @@ class ManualControlWorker(QtCore.QThread):
         self.session = session
         self._target = float(target)
         self._target_lock = Lock()
+        self.completed_target: float | None = None
         self.success = False
         self.message = ""
         self.gate_readback: dict[str, object] | None = None
@@ -178,7 +179,8 @@ class ManualControlWorker(QtCore.QThread):
                     current = confirmed
                     break
 
-                final_target = self.target
+                final_target = raw_requested
+                self.completed_target = final_target
                 self.gate_readback = {
                     "connected": True,
                     "mode": KEITHLEY_MODE_VOLTAGE_2W,
@@ -518,6 +520,7 @@ class GateStepWorker(ManualControlWorker):
                 if not math.isclose(confirmed, target, abs_tol=1e-9):
                     raise RuntimeError("Source setpoint changed during manual adjustment; read again before retrying")
                 current = confirmed
+                self.completed_target = target
                 self.success = True
                 self.message = f"{self.name.upper()} source setpoint confirmed at {current:g} V."
                 break
@@ -1021,8 +1024,7 @@ class DeviceManager(QtCore.QObject):
         if (
             worker.success
             and worker.name in {"g1", "g2", "g3", "g4"}
-            and result.get("set_voltage") is not None
-            and not math.isclose(float(result["set_voltage"]), worker.target, abs_tol=1e-9)
+            and worker.completed_target != worker.target
             and self._pending_emergency_daq_channels is None
         ):
             self._start_manual_worker(worker.name, worker.session, worker.target)

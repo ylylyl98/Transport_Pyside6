@@ -2,7 +2,7 @@
 
 The project root is the official PySide6 / Qt Quick application. The main window, instrument panels, live plots and independent history viewer use Qt Quick/QML; Python retains instrument ownership, acquisition, safety and file writing. The Widgets frontend is retained behind `--widgets`. Do not develop or launch a backup copy under `tmp/`.
 
-Use [Setup and launch](user-setup.md) ([中文](user-setup.zh-CN.md)) for installation, [Measurement guide](measurement-guide.md) for operating instructions and safety, and [History and exports](history-and-export.md) for analysis behavior. Commands and code paths below are relative to the project root.
+Use [Setup and launch](user-setup.md) ([中文](user-setup.zh-CN.md)) for installation, [Measurement guide](measurement-guide.md) for operating instructions and safety, and [Analysis and exports](history-and-export.md) for analysis behavior. Commands and code paths below are relative to the project root.
 
 ## Source launch, dependency checks and shortcuts
 

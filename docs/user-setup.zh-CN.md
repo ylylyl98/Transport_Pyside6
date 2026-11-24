@@ -39,7 +39,7 @@ Get-FileHash .\Transport-Setup-windows-x64.exe -Algorithm SHA256
 3. 在 Windows x64 电脑上，将 ZIP **完整解压**到本地文件夹，打开其中的
    `Transport/Transport.exe`。保留同目录的 `TransportWorker.exe`、`_internal`
    和其余随包文件；不要在压缩包内启动，也不要只复制主 EXE。
-4. 查看已有测量数据时，使用主窗口的 **History**，或下文的独立历史查看器命令。
+4. 查看已有测量数据时，使用主窗口的 **Analysis**，或下文的独立历史查看器命令。
    查看历史数据不需要连接仪器。
 
 EXE 已包含 Python 运行时和应用库，无需另装 Python、PySide6、Matplotlib，
@@ -134,7 +134,9 @@ Sample & files 和 Signal chain；**Controls** 包含 Manual、Magnet & temperat
    具体分配见 [Drag / Drive 接线说明](drag-drive.md)。
 5. **Signal chain** 和 **Drag / primary lock-in：**检查前放灵敏度、锁相校准、
    参考设置及样品 AC 估算使用的电压比例。仅在已配置第二台锁相放大器及相应接线时，
-   启用 **Use Drive lock-in for Drag / Drive**。详见
+   选择 **Two lock-ins: Drag / Drive**。在 **Drive current conversion** 中填写串联电阻 Rs。
+   Rs 两端的电压经 SR551 放大后接入 Drive 锁相时，勾选 **Drive input uses a 10× voltage amplifier (SR551)**；
+   Rs 直接接入 Drive 锁相时，取消勾选。详见
    [锁相控制](lockin-control.md) 与 [Drag / Drive](drag-drive.md)。
 6. 使用磁体或温控器时，先完成下文的配置。在 **Magnet & temperature** 中选择
    正确系统，展开 **Review commissioning details**，核对实际装置后再勾选
@@ -142,7 +144,7 @@ Sample & files 和 Signal chain；**Controls** 包含 Manual、Magnet & temperat
    完成这项审核。
 7. 开始测量前复核轨迹、范围、源选择、时序和保存位置。
    **View → Save channel PNGs after measurements** 控制自动导出图片；
-   **History** 打开当前配置样品的历史数据。
+   **Analysis** 打开当前配置样品的历史数据。
 
 云端测试使用模拟设备验证软件，不能确定新装置的安全限制或接线。正式测量前，
 应在实验室受控环境中验收真实输出、保护、停止/归零、磁体和温控行为。

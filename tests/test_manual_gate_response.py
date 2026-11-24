@@ -31,6 +31,18 @@ class GateStepTests(unittest.TestCase):
                 self.assertEqual(worker.gate_readback['set_voltage'], .1)
                 self.assertEqual(session.writes, [.1])
 
+    def test_finished_rounded_ramp_continues_to_a_late_target(self):
+        session = ManualGateSession()
+        manager = DeviceManager(Connections())
+        worker = ManualControlWorker("g1", session, .10001, manager)
+        worker.run()
+        self.assertTrue(worker.success, worker.message)
+        manager._manual_worker = worker
+        worker.update_target(.2)
+        with patch.object(manager, "_start_manual_worker") as restart:
+            manager._finish_manual_worker()
+        restart.assert_called_once_with("g1", session, .2)
+
     def test_offgrid_start_zero_uses_bounded_grid_commands(self):
         session = ManualGateSession(.0007)
         worker = ManualControlWorker("g1", session, 0.)

@@ -555,6 +555,49 @@ class NativeQuickPlotTests(unittest.TestCase):
         target.parent.mkdir(parents=True, exist_ok=True)
         self.assertTrue(self.view.grabWindow().save(str(target)))
 
+    def test_native_heatmap_cut_guide_follows_fixed_axis_and_viewport(self):
+        data = {'x': [0, 2, 8], 'y': [0, 1, 4],
+                'z': [[1, 2, 3], [4, 5, 6], [7, 8, 9]]}
+
+        def render(view, guide=None):
+            self.model.setHeatmap(data, 'Vtg (V)', 'Vbg (V)', 'I (A)',
+                                  **({'cut_guide': guide} if guide else {}))
+            self.model.applyView(view)
+            image = QImage(int(self.item.width()), int(self.item.height()), QImage.Format.Format_ARGB32_Premultiplied)
+            image.fill(Qt.GlobalColor.white)
+            painter = QPainter(image)
+            try:
+                self.item.paint(painter)
+            finally:
+                painter.end()
+            return np.frombuffer(image.bits(), dtype=np.uint8).reshape(image.height(), image.width(), 4).copy()
+
+        standard = {'map_xlim': [0, 8], 'map_ylim': [0, 4]}
+        zoomed = {'map_xlim': [6, 1], 'map_ylim': [3, 0]}
+        for view, x_fraction, y_fraction in ((standard, .25, .75), (zoomed, .8, 1 / 3)):
+            with self.subTest(view=view):
+                ordinary = render(view)
+                rect = self.item.panels()[0][1]
+                for guide, fraction in ((('x', 2), x_fraction), (('y', 1), y_fraction)):
+                    with self.subTest(guide=guide):
+                        changed = np.any(render(view, guide) != ordinary, axis=2)
+                        ys, xs = np.nonzero(changed)
+                        self.assertGreater(xs.size, 100)
+                        self.assertGreaterEqual(xs.min(), math.floor(rect.left()))
+                        self.assertLessEqual(xs.max(), math.ceil(rect.right()))
+                        self.assertGreaterEqual(ys.min(), math.floor(rect.top()))
+                        self.assertLessEqual(ys.max(), math.ceil(rect.bottom()))
+                        if guide[0] == 'x':
+                            self.assertLessEqual(max(abs(xs - (rect.left() + fraction * rect.width()))), 4)
+                            self.assertGreater(ys.max() - ys.min(), rect.height() * .8)
+                        else:
+                            self.assertLessEqual(max(abs(ys - (rect.top() + fraction * rect.height()))), 4)
+                            self.assertGreater(xs.max() - xs.min(), rect.width() * .8)
+                np.testing.assert_array_equal(render(view), ordinary)
+
+        outside = {'map_xlim': [6, 3], 'map_ylim': [0, 4]}
+        np.testing.assert_array_equal(render(outside, ('x', 2)), render(outside))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -47,7 +47,7 @@ class SaveRoot:
 @dataclass
 class DualGateParams:
 
-    base_name: str = "dual_gate"
+    base_name: str = "IV"
     output_csv_path: str = ""
     output_metadata_path: str = ""
     output_log_path: str = ""
@@ -75,7 +75,7 @@ class CoParams:
 
     # Additional raw Vtg/Vbg rectangles, merged with the primary axis ranges.
     regions: list[dict[str, float]] = field(default_factory=list)
-    base_name: str = "dual_gate_cosweep"
+    base_name: str = "Map"
     output_csv_path: str = ""
     output_metadata_path: str = ""
     output_log_path: str = ""
@@ -124,7 +124,7 @@ class CoParams:
 @dataclass
 class LineSweepParams:
 
-    base_name: str = "gate_scan"
+    base_name: str = "Gate"
     output_csv_path: str = ""
     output_metadata_path: str = ""
     output_log_path: str = ""
@@ -217,7 +217,7 @@ class BFieldTransportCondition:
 class BFieldTransportParams:
     """B-field transport setup, defaulting to a fine stepped sweep."""
 
-    base_name: str = "bfield_transport"
+    base_name: str = "Bsw"
     magnet_backend: str = "1000"
     start_field_t: float = -0.5
     stop_field_t: float = 0.5
@@ -315,7 +315,7 @@ class PhotocurrentBiasCondition:
 @dataclass
 class PhotocurrentParams:
 
-    base_name: str = "pcspec"
+    base_name: str = "PC"
     output_csv_path: str = ""
     output_metadata_path: str = ""
     output_log_path: str = ""

@@ -78,6 +78,23 @@ class DragDriveSettingsTests(unittest.TestCase):
                 self.assertEqual(self.settings.value("drag_drive/rs_ohm", type=float), 100000.)
         self.assertTrue(all(config == original for config in observed))
 
+    def test_drive_gain_checkbox_defaults_on_and_remembers_direct_wiring(self):
+        widget = self.widget()
+        self.assertTrue(widget.chk_sr551.isChecked())
+        self.assertFalse(widget.chk_sr551.isEnabled())
+        widget.cbo_mode.setCurrentIndex(widget.cbo_mode.findData("dual"))
+        widget.chk_sr551.click()
+        self.assertEqual(widget.configuration()["drive_preamp_gain"], 1.)
+        reopened = self.widget()
+        reopened.cbo_mode.setCurrentIndex(reopened.cbo_mode.findData("single_drive"))
+        self.assertFalse(reopened.chk_sr551.isChecked())
+        self.assertTrue(reopened.chk_sr551.isEnabled())
+        manager = FakeManager()
+        reopened.bind_manager(manager)
+        manager.owned = {"daq"}
+        manager.resources_changed.emit()
+        self.assertFalse(reopened.chk_sr551.isEnabled())
+
     def test_entered_value_uses_selected_unit_and_survives_reopen(self):
         widget = self.widget()
         widget.cbo_mode.setCurrentIndex(1)

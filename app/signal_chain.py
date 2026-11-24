@@ -126,17 +126,19 @@ def signal_chain_filename_parts(snapshot: SignalChainSnapshot | dict) -> list[st
     dual = data.get('drag_drive') or {}
     mode = dual.get('mode', 'dual' if dual.get('enabled') else 'ordinary')
     if mode == 'dual':
-        parts.extend(['DragDrive', 'Rs' + engineering_value(dual['series_resistance_ohm'], 'Ohm')])
+        parts.extend(['DD', 'Rs' + engineering_value(dual['series_resistance_ohm'], 'Ohm')])
     elif mode in ('single_drag', 'single_drive'):
         parts.append('Single' + mode[7:].title())
         if mode == 'single_drive':
             parts.append('Rs' + engineering_value(dual['series_resistance_ohm'], 'Ohm'))
     amplitude = values.get("sine_out_v")
     if isinstance(amplitude, (int, float)) and math.isfinite(amplitude) and amplitude > 0:
-        parts.append(('ACout' if verified else 'ACset') + engineering_value(amplitude, 'V'))
-    estimate = sample_ac_voltage_estimate(data)
-    if estimate is not None:
-        parts.append('VacEst' + engineering_value(estimate, 'V'))
+        estimate = sample_ac_voltage_estimate(data)
+        output_label = ("ACout" if estimate is None else "AC") if verified else "ACset"
+        output = output_label + engineering_value(amplitude, "V")
+        if estimate is not None:
+            output += "-est" + engineering_value(estimate, "V")
+        parts.append(output)
     contact = str(data.get('ac_contact') or '').strip()
     if contact:
         parts.append('AC' + contact)

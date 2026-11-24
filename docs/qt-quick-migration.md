@@ -270,8 +270,8 @@ condition being edited, reveal the selected recipe row, and use consistent
 Advanced labels without rebuilding field editors or eagerly generating previews.
 
 History filters sit above the file list, while restore/export actions sit above
-the comparison. Axis and color ranges open in a dedicated dialog with the same
-validation and view state as before. Ctrl+F focuses search; F5 refreshes the list.
+the comparison. Heatmaps show X, Y and signal ranges inline. For 1D curves,
+**Axis ranges…** opens the range dialog. Ctrl+F focuses search and F5 refreshes the list.
 Plot toolbars use Reset view and Plot options to clarify their scope.
 
 This refinement passed **144 tests in 12 isolated offline modules**. Main-window

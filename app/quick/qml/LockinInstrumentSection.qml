@@ -6,12 +6,14 @@ ColumnLayout {
     id: section
     required property var lockin
     property bool drive: false
+    signal openSignalChain()
     property bool measurementActive: false
     Layout.fillWidth: true
     spacing: 14
     ColumnLayout {
         Layout.fillWidth: true; spacing: 6
         Label { text: section.drive ? "Second lock-in · Drive in dual mode" : "Primary lock-in · role selected in Signal chain"; font.bold: true; color: Theme.text; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        ActionButton { objectName: "openDriveSignalChain"; visible: section.drive; text: "Set Drive amplifier gain and Rs…"; onClicked: section.openSignalChain() }
         Label { text: "Read settings to refresh the instrument. Edited fields remain pending until Apply settings verifies readback."; color: Theme.muted; wrapMode: Text.Wrap; Layout.fillWidth: true }
         Label { text: section.lockin.identity; color: Theme.muted; wrapMode: Text.Wrap; Layout.fillWidth: true }
         GridLayout {
@@ -31,6 +33,21 @@ ColumnLayout {
         ActionButton { tone: "danger"; text: "Stop measurement to change settings"; visible: section.lockin.lockedBySweep; onClicked: section.lockin.requestStopForSettings() }
         Label { text: Object.keys(section.lockin.status).map(k => k.replace(/_/g, " ") + ": " + String(section.lockin.status[k])).join(" · "); visible: text.length > 0; color: Theme.muted; wrapMode: Text.Wrap; Layout.fillWidth: true }
     }
+    ColumnLayout {
+        Layout.fillWidth: true; spacing: 6
+        Label { text: "Automatic adjustments"; font.bold: true; color: Theme.text }
+        Label { text: "Each button runs one adjustment immediately on this lock-in."; color: Theme.muted; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        Flow {
+            Layout.fillWidth: true; spacing: 6
+            ActionButton { objectName: "lockinAutoPhase"; text: "Auto phase"; enabled: section.lockin.available; onClicked: section.lockin.command("auto_phase") }
+            ActionButton { text: "Auto gain"; enabled: section.lockin.autoGainAvailable; onClicked: section.lockin.command("auto_gain") }
+            ActionButton { text: "Auto reserve"; enabled: section.lockin.available; onClicked: section.lockin.command("auto_reserve") }
+            ActionButton { text: "Auto offset X"; enabled: section.lockin.available; onClicked: section.lockin.command("auto_offset_x") }
+            ActionButton { text: "Auto offset Y"; enabled: section.lockin.available; onClicked: section.lockin.command("auto_offset_y") }
+            ActionButton { text: "Auto offset R"; enabled: section.lockin.available; onClicked: section.lockin.command("auto_offset_r") }
+            ActionButton { text: "Auto display scale"; visible: section.lockin.supportsDisplay; enabled: section.lockin.displayAvailable; onClicked: section.lockin.command("auto_scale") }
+        }
+    }
     Repeater {
         model: ["Input", "Filter", "Reference", "Output"]
         delegate: ColumnLayout {
@@ -39,7 +56,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 6
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
-            ActionButton { id: groupToggle; objectName: "lockinGroup_" + group.modelData; text: (checked ? "- " : "+ ") + group.modelData; checkable: true; Layout.fillWidth: true }
+            ActionButton { id: groupToggle; objectName: "lockinGroup_" + group.modelData; text: (checked ? "- " : "+ ") + group.modelData; checkable: true; checked: group.modelData === "Input" || group.modelData === "Reference"; Layout.fillWidth: true }
             FieldForm { visible: groupToggle.checked; fields: section.lockin.fields.filter(item => item.group === group.modelData).map(item => Object.assign({}, item, {group: ""})); target: section.lockin; locked: section.lockin.busy || section.measurementActive; Layout.fillWidth: true }
         }
     }
@@ -68,19 +85,6 @@ ColumnLayout {
     ColumnLayout {
         Layout.fillWidth: true; spacing: 6
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
-        Label { text: "Advanced tools"; font.bold: true; color: Theme.text }
-        ActionButton { id: automaticActions; text: checked ? "Hide automatic actions" : "Automatic actions…"; checkable: true }
-        Flow {
-            visible: automaticActions.checked
-            Layout.fillWidth: true; spacing: 6
-            ActionButton { text: "Auto gain"; enabled: section.lockin.autoGainAvailable; onClicked: section.lockin.command("auto_gain") }
-            ActionButton { text: "Auto phase"; enabled: section.lockin.available; onClicked: section.lockin.command("auto_phase") }
-            ActionButton { text: "Auto reserve"; enabled: section.lockin.available; onClicked: section.lockin.command("auto_reserve") }
-            ActionButton { text: "Auto display scale"; visible: section.lockin.supportsDisplay; enabled: section.lockin.displayAvailable; onClicked: section.lockin.command("auto_scale") }
-            ActionButton { text: "Auto offset X"; enabled: section.lockin.available; onClicked: section.lockin.command("auto_offset_x") }
-            ActionButton { text: "Auto offset Y"; enabled: section.lockin.available; onClicked: section.lockin.command("auto_offset_y") }
-            ActionButton { text: "Auto offset R"; enabled: section.lockin.available; onClicked: section.lockin.command("auto_offset_r") }
-        }
         ActionButton { id: diagnostics; text: checked ? "Hide diagnostic readback" : "Show diagnostic readback"; checkable: true }
         Label { visible: diagnostics.checked; text: section.lockin.diagnostics; color: Theme.muted; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
     }

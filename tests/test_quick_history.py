@@ -41,6 +41,45 @@ class FakeExporter(QtCore.QObject):
 
 
 class QuickHistoryTests(unittest.TestCase):
+    def test_deckcraft_double_click_restores_in_the_same_backend_and_focuses_it(self):
+        from unittest.mock import patch
+        from app.png_export import export_analysis
+
+        class DeckConnection(QtCore.QObject):
+            viewRequested = QtCore.Signal(str)
+            statusMessage = QtCore.Signal(str)
+
+            def set_root(self, root):
+                self.root = root
+
+            def start(self):
+                pass
+
+            def close(self):
+                pass
+
+        self.open_two_signal_map()
+        backend = self.backend
+        backend.setOption("cut_signal_y2", "Ids_X")
+        self.drain()
+        saved = export_analysis(backend.export_snapshot())
+        backend.setOption("cut_signal_y2", "")
+        self.drain()
+        focused = []
+        backend.focusRequested.connect(lambda: focused.append(True))
+        with patch("app.quick.deckcraft_service.DeckCraftService", DeckConnection):
+            backend.connectDeckCraft("")
+        self.assertTrue(backend.deckCraftEnabled)
+        self.assertEqual(backend._deckcraft.root, self.root)
+        backend._deckcraft.viewRequested.emit(saved["view_path"])
+        self.drain(lambda: bool(focused) and not backend.busy)
+        self.assertEqual(backend.export_snapshot()["cut_secondary"]["signal"], "Ids_X")
+        backend._deckcraft.viewRequested.emit(saved["view_path"])
+        backend.disconnectDeckCraft()
+        QtCore.QCoreApplication.processEvents()
+        self.assertEqual(focused, [True])
+        self.assertFalse(backend.deckCraftEnabled)
+
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory()
         self.root = Path(self.scratch.name)
@@ -64,6 +103,289 @@ class QuickHistoryTests(unittest.TestCase):
                 return
             time.sleep(.005)
         self.fail("History worker did not settle: " + self.backend.status)
+
+    def open_two_signal_map(self):
+        path = self.write("map.csv", "map_2d", "Vtg,Vbg,Ids_DC,Ids_X\nV,V,A,A\n"
+                          "0,0,1,10\n1,0,2,20\n0,1,3,30\n1,1,4,40\n")
+        backend = self.backend
+        backend.refresh()
+        self.drain()
+        backend.selectType("map_2d")
+        backend.setChecked(str(path), True)
+        self.drain()
+        backend.setOption("signal", "Ids_DC")
+        self.drain()
+        return path
+
+    def test_map_colors_follow_signal_and_survive_reopening(self):
+        self.open_two_signal_map()
+        backend = self.backend
+
+        def select(signal):
+            backend.setOption("signal", signal)
+            self.drain(lambda: not backend.busy)
+            self.assertEqual(backend.export_snapshot()["signal"], signal)
+            for label in (signal, "Vtg", "Vbg"):
+                self.assertIn(label, backend.plotModel.title)
+
+        def assert_colors(palette, reverse, auto, bounds):
+            color = backend.rangeState["color"]
+            self.assertEqual(backend.plotModel.colorMap, palette)
+            self.assertEqual((color["reversed"], color["auto"], color["bounds"]), (reverse, auto, bounds))
+            view = backend.export_snapshot()["view"]
+            self.assertEqual((view["cmap"], view["clim_auto"], view["clim"]), (palette, auto, bounds))
+
+        backend.plotModel.setColorMap("viridis")
+        backend.setRangeReversed("color", True)
+        backend.setRange("color", False, "-2", "6")
+        backend.setRange("x", False, "-0.25", "1.25")
+        select("Ids_X")
+        assert_colors("RdBu_r", False, True, [10, 40])
+        backend.plotModel.setColorMap("plasma")
+        select("Ids_DC")
+        assert_colors("viridis_r", True, False, [-2, 6])
+        self.assertEqual(backend.rangeState["x"]["bounds"], [-0.25, 1.25])
+
+        backend.shutdown()
+        backend = HistoryBackend(self.root, settings=self.settings, exporter=FakeExporter(), autostart=False)
+        self.addCleanup(backend.shutdown)
+        backend.refresh()
+        self.drain(lambda: not backend.busy)
+        assert_colors("viridis_r", True, False, [-2, 6])
+        select("Ids_X")
+        assert_colors("plasma", False, True, [10, 40])
+
+    def test_flat_map_view_restores_only_its_signals_colors(self):
+        path = self.open_two_signal_map()
+        backend = self.backend
+        backend.plotModel.setColorMap("RdBu")
+        backend.setRange("color", False, "-5", "5")
+
+        sidecar = self.root / "legacy_view.json"
+        sidecar.write_text(json.dumps({
+            "schema": "transport_plot_view_v1", "sources": [{"path": str(path)}],
+            "view": {"kind": "map_2d", "signal": "Ids_X", "x": "Vtg", "map_y": "Vbg",
+                     "cmap": "plasma", "clim": [2, 80], "clim_auto": False,
+                     "ylim": [4, 60], "manual_y": [True]},
+        }), encoding="utf-8")
+        backend.restoreView(str(sidecar))
+        self.drain()
+        self.assertEqual(backend.export_snapshot()["signal"], "Ids_X")
+        self.assertEqual(backend.plotModel.colorMap, "plasma")
+        self.assertEqual(backend.rangeState["color"]["bounds"], [2, 80])
+        backend.setOption("fixed_value", 1)
+        self.drain()
+        self.assertEqual(backend.rangeState["cut_y"]["bounds"], [4, 60])
+        backend.setOption("signal", "Ids_DC")
+        self.drain()
+        self.assertEqual(backend.plotModel.colorMap, "RdBu")
+        self.assertEqual(backend.rangeState["color"]["bounds"], [-5, 5])
+
+    def test_dual_measured_cut_preserves_heatmap_and_remembers_independent_signal_bounds(self):
+        self.open_two_signal_map()
+        backend = self.backend
+        backend.setRange("cut_y", False, "-1", "6")
+        self.assertEqual(backend.cutSignalChoices, ["Ids_X"])
+        base = backend.export_snapshot()
+        heatmap_bytes = csv_bytes(base, "heatmap")
+        backend.setOption("cut_signal_y2", "Ids_X")
+        self.drain()
+        self.assertEqual(backend.cutPlotModel.channels(), ["Ids_DC", "Ids_X"])
+        self.assertEqual(backend.cutPlotModel.overlayAxis, "dual")
+        self.assertEqual(backend.rangeState["cut_y"]["bounds"], [-1, 6])
+        self.assertTrue(backend.rangeState["cut_y2"]["auto"])
+        backend.setRange("cut_y2", False, "10", "55")
+        backend.setRange("cut_y", False, "-2", "8")
+        backend.setOption("fixed_value", 1)
+        self.drain()
+        snapshot = backend.export_snapshot()
+        self.assertEqual(csv_bytes(snapshot, "heatmap"), heatmap_bytes)
+        self.assertEqual(backend.plotModel.layout, "single")
+        self.assertEqual(backend.rangeState["cut_y2"]["bounds"], [10, 55])
+        self.assertEqual(snapshot["view"]["cut_y_views"]["Ids_DC"]["ylim"], [-2, 8])
+        self.assertEqual(snapshot["traces"][0]["y"].tolist(), [3, 4])
+        self.assertEqual(snapshot["cut_secondary"]["traces"][0]["y"].tolist(), [30, 40])
+        self.assertEqual(snapshot["view"]["fixed_value"], 1)
+
+        backend.setOption("normalization", "max_abs")
+        self.drain()
+        self.assertTrue(backend.rangeState["cut_y"]["auto"])
+        self.assertTrue(backend.rangeState["cut_y2"]["auto"])
+        self.assertEqual(backend.rangeState["cut_y2"]["unit"], "")
+        self.assertEqual(backend.export_snapshot()["cut_secondary"]["traces"][0]["y"].tolist(), [.75, 1])
+        backend.setOption("normalization", "raw")
+        self.drain()
+        backend.setOption("cut_signal_y2", "")
+        self.drain()
+        self.assertEqual(backend.cutPlotModel.layout, "single")
+        self.assertNotIn("cut_secondary", backend.export_snapshot())
+        backend.setOption("cut_signal_y2", "Ids_X")
+        self.drain()
+        self.assertEqual(backend.rangeState["cut_y2"]["bounds"], [10, 55])
+
+        backend.shutdown()
+        backend = HistoryBackend(self.root, settings=self.settings, exporter=FakeExporter(), autostart=False)
+        self.addCleanup(backend.shutdown)
+        backend.refresh()
+        self.drain(lambda: not backend.busy)
+        self.assertEqual(backend.state["cut_signal_y2"], "Ids_X")
+        self.assertEqual(backend.rangeState["cut_y"]["bounds"], [-2, 8])
+        self.assertEqual(backend.rangeState["cut_y2"]["bounds"], [10, 55])
+
+    def test_pinned_cut_signals_survive_heatmap_changes_and_restore_with_distinct_units(self):
+        path = self.write("three-signals.csv", "map_2d", "Vtg,Vbg,Ids_DC,Ids_X,Ids_Y\nV,V,A,V,K\n"
+                          "0,0,1,10,110\n1,0,2,20,120\n0,1,3,30,130\n1,1,4,40,140\n")
+        backend = self.backend
+        backend.refresh()
+        self.drain()
+        backend.selectType("map_2d")
+        backend.setChecked(str(path), True)
+        self.drain()
+        self.assertEqual(backend.state["cut_signal_y1"], "")
+        self.assertEqual(backend.export_snapshot()["cut_signal"], "Ids_DC")
+        self.assertEqual(backend.cutLeftSignalChoices, ["Ids_DC", "Ids_X", "Ids_Y"])
+        backend.setOption("cut_signal_y1", "Ids_X")
+        self.drain()
+        self.assertEqual(backend.cutSignalChoices, ["Ids_DC", "Ids_Y"])
+        backend.setOption("cut_signal_y2", "Ids_Y")
+        backend.setOption("fixed_value", 1)
+        self.drain()
+        backend.setRange("cut_y", False, "5", "45")
+        backend.setRange("cut_y2", False, "105", "165")
+
+        backend.setOption("signal", "Ids_Y")
+        self.drain()
+        saved = backend.export_snapshot()
+        self.assertEqual(saved["signal"], "Ids_Y")
+        self.assertEqual(saved["cut_signal"], "Ids_X")
+        self.assertEqual(saved["cut_secondary"]["signal"], "Ids_Y")
+        self.assertEqual(saved["map"]["signal_unit"], "K")
+        self.assertEqual(saved["map"]["z"].tolist(), [[110, 120], [130, 140]])
+        self.assertEqual(saved["traces"][0]["y"].tolist(), [30, 40])
+        self.assertEqual(saved["cut_secondary"]["traces"][0]["y"].tolist(), [130, 140])
+        self.assertEqual(saved["y_unit"], "V")
+        self.assertEqual(backend.cutPlotModel.channels(), ["Ids_X", "Ids_Y"])
+        self.assertEqual(backend.rangeState["cut_y"]["title"], "Ids_X (V)")
+        self.assertEqual(backend.rangeState["cut_y2"]["title"], "Ids_Y (K)")
+        self.assertEqual(backend.rangeState["cut_y"]["bounds"], [5, 45])
+        self.assertEqual(backend.rangeState["cut_y2"]["bounds"], [105, 165])
+
+        sidecar = self.root / "pinned_view.json"
+        sidecar.write_text(json.dumps({"schema": "transport_plot_view_v1", "sources": saved["records"],
+                                      "view": {**saved["view"], "kind": "map_2d"}}), encoding="utf-8")
+        backend.setOption("cut_signal_y1", "")
+        self.drain()
+        self.assertEqual(backend.state["cut_signal_y2"], "")
+        self.assertEqual(backend.cutPlotModel.channels(), ["Ids_Y"])
+        backend.restoreView(str(sidecar))
+        self.drain()
+        self.assertEqual(backend.state["cut_signal_y1"], "Ids_X")
+        self.assertEqual(backend.state["cut_signal_y2"], "Ids_Y")
+        self.assertEqual(backend.export_snapshot()["view"]["cut_y_views"], saved["view"]["cut_y_views"])
+        self.assertEqual(backend.rangeState["cut_y"]["bounds"], [5, 45])
+        self.assertEqual(backend.rangeState["cut_y2"]["bounds"], [105, 165])
+
+    def test_match_cut_spans_preserves_offsets_and_exports_both_fixed_ranges(self):
+        self.open_two_signal_map()
+        backend = self.backend
+        backend.setOption("cut_signal_y2", "Ids_X")
+        self.drain()
+        left = backend.rangeState["cut_y"]["bounds"]
+        self.assertTrue(backend.rangeState["cut_y"]["auto"])
+        backend.setRange("cut_y2", False, "90", "110")
+        backend.matchCutYRanges()
+        profiles = backend.export_snapshot()["view"]["cut_y_views"]
+        self.assertEqual(profiles["Ids_DC"], {"ylim": left, "manual_y": [True]})
+        right = profiles["Ids_X"]["ylim"]
+        self.assertEqual(profiles["Ids_X"]["manual_y"], [True])
+        self.assertAlmostEqual(right[1] - right[0], left[1] - left[0])
+        self.assertEqual(sum(right) / 2, 100)
+
+        # A sub-resolution span at a large offset must not collapse the right axis.
+        backend.setRange("cut_y", False, "0", "1e-20")
+        backend.setRange("cut_y2", True, "", "")
+        before = backend.export_snapshot()["view"]["cut_y_views"]
+        backend.matchCutYRanges()
+        self.assertEqual(backend.export_snapshot()["view"]["cut_y_views"], before)
+        self.assertIn("cannot be represented", backend.status)
+
+    def test_shift_right_cut_steps_preserve_span_left_mode_and_exported_offsets(self):
+        self.open_two_signal_map()
+        backend = self.backend
+        backend.setOption("cut_signal_y2", "Ids_X")
+        self.drain()
+        left = backend.rangeState["cut_y"]
+        self.assertTrue(left["auto"])
+        low, high = backend.rangeState["cut_y2"]["bounds"]
+        backend.shiftCutRightY(-1, " ")
+        delta = (high - low) / 10
+        self.assertEqual(backend.rangeState["cut_y2"]["bounds"], [low - delta, high - delta])
+        self.assertFalse(backend.rangeState["cut_y2"]["auto"])
+
+        backend.setRange("cut_y2", False, "95", "105")
+        for direction, step, bounds in ((1, "2e0", [97, 107]), (1, "2", [99, 109]),
+                                        (-1, "2", [97, 107]), (-1, "", [96, 106])):
+            backend.shiftCutRightY(direction, step)
+            self.assertEqual(backend.rangeState["cut_y2"]["bounds"], bounds)
+        self.assertEqual(backend.rangeState["cut_y"], left)
+        before = backend.export_snapshot()["view"]["cut_y_views"]
+        self.assertEqual(before["Ids_X"], {"ylim": [96, 106], "manual_y": [True]})
+        for bad_step in ("-2", "0", "nan", "inf", "abc", "1e-99", "1e308"):
+            with self.subTest(step=bad_step):
+                backend.shiftCutRightY(1, bad_step)
+                self.assertEqual(backend.export_snapshot()["view"]["cut_y_views"], before)
+
+    def test_dual_cut_remains_ready_with_only_one_finite_signal_at_the_exact_coordinate(self):
+        path = self.write("partial.csv", "map_2d", "Vtg,Vbg,Ids_DC,Ids_X\nV,V,A,V\n"
+                          "0,0,1,\n1,0,2,\n0,1,,30\n1,1,,40\n")
+        backend = self.backend
+        backend.refresh()
+        self.drain()
+        backend.selectType("map_2d")
+        backend.setChecked(str(path), True)
+        self.drain()
+        backend.setOption("cut_signal_y2", "Ids_X")
+        self.drain()
+        at_left = backend.export_snapshot()
+        self.assertEqual(at_left["cut_secondary"]["traces"], [])
+        self.assertEqual(backend.plotModel._cut_guide, ("y", 0))
+        self.assertEqual(backend.rangeState["cut_y2"]["unit"], "V")
+        self.assertTrue(backend.cutReady)
+        backend.setOption("fixed_value", 1)
+        self.drain()
+        at_right = backend.export_snapshot()
+        self.assertEqual(at_right["traces"], [])
+        self.assertEqual(backend.plotModel._cut_guide, ("y", 1))
+        self.assertEqual(at_right["cut_secondary"]["traces"][0]["y"].tolist(), [30, 40])
+        self.assertEqual(backend.traceCount, 1)
+        self.assertEqual(backend.rangeState["cut_y"]["unit"], "A")
+        self.assertTrue(backend.cutReady)
+        backend.setOption("fixed_value", .5)
+        self.drain()
+        self.assertFalse(backend.cutReady)
+        self.assertTrue(backend.hasMap)
+        self.assertIsNone(backend.plotModel._cut_guide)
+
+    def test_dual_cut_uses_the_same_fixed_x_pass_and_direction_for_each_source(self):
+        def trace(values, kind="forward", step=1):
+            return "".join(f"{x},{y},{left},{right},{step},{kind}\n"
+                           for (x, y), (left, right) in zip(((0, 10), (1, 10), (0, 20), (1, 20)), values))
+
+        header = "Vtg,Vbg,Ids_DC,Ids_X,PassIndex,FastDirection\nV,V,A,V,#,\n"
+        main = self.write("main.csv", "map_2d", header + trace([(1, 11), (2, 21), (3, 31), (4, 41)])
+                          + trace([(99, 99)] * 4, "backward") + trace([(88, 88)] * 4, step=2))
+        other = self.write("other.csv", "map_2d", header + trace([("", 50), ("", 200), ("", 51), ("", 400)]))
+        records, _ = discover_history(self.root)
+        view = {**_defaults("map_2d"), "primary_path": str(main), "cut_signal_y2": "Ids_X", "auto_axes": False,
+                "fixed_axis": "Vtg", "fixed_value": 1, "direction": "forward", "pass": "1"}
+        snapshot, _, primary = _read_display(records, view, "map_2d", SnapshotCache())
+        self.assertEqual(primary.path, main)
+        self.assertEqual(snapshot["x_name"], "Vbg")
+        self.assertEqual(snapshot["traces"][0]["y"].tolist(), [2, 4])
+        right = {t["path"]: (t["x"].tolist(), t["y"].tolist()) for t in snapshot["cut_secondary"]["traces"]}
+        self.assertEqual(right, {str(main): ([10, 20], [21, 41]), str(other): ([10, 20], [200, 400])})
+        self.assertEqual(set(snapshot["_coverage_paths"]), {str(main), str(other)})
+        self.assertEqual({r["path"] for r in snapshot["records"]}, {str(main), str(other)})
 
     def test_coverage_counts_only_rendered_files_and_tracks_hidden_selection(self):
         first = self.write('first.csv', text='Vds,Ids_DC,Direction\nV,A,\n0,1,forward\n1,2,forward\n')
@@ -381,6 +703,34 @@ class QuickHistoryTests(unittest.TestCase):
             self.drain()
             self.assertEqual([row['path'] for row in self.backend.files], [str(next_file)])
             self.assertTrue(self.backend._timer.isActive())
+        self.backend._timer.stop()
+
+    def test_auto_refresh_switch_pauses_polling_but_keeps_manual_refresh(self):
+        path = self.write()
+        self.backend._auto_refresh = True
+        self.assertTrue(self.backend.autoRefresh)
+        self.backend.setAutoRefresh(False)
+        self.backend.refresh()
+        self.drain()
+        self.backend.setChecked(str(path), True)
+        self.drain()
+        self.assertFalse(self.backend._timer.isActive())
+        self.assertEqual(self.backend.traceCount, 1)
+        np.testing.assert_allclose(self.backend._snapshot["traces"][0]["y"], [-2, 4])
+        # The growing file is not re-read until the user asks for it.
+        self.write(text="Vds,Ids_DC,Direction\nV,A,\n0,-2,forward\n1,4,forward\n2,6,forward\n")
+        self.drain()
+        self.assertFalse(self.backend._timer.isActive())
+        self.assertEqual(len(self.backend._snapshot["traces"][0]["y"]), 2)
+        self.backend.refresh()
+        self.drain(lambda: not self.backend.busy and len(self.backend._snapshot["traces"][0]["y"]) == 3)
+        clone = HistoryBackend(self.root, settings=self.settings, exporter=FakeExporter(), autostart=False)
+        self.addCleanup(clone.shutdown)
+        self.assertFalse(clone.autoRefresh)
+        # Switching back on catches up immediately and resumes polling.
+        self.backend.setAutoRefresh(True)
+        self.drain(lambda: not self.backend._index_active)
+        self.assertTrue(self.backend._timer.isActive())
         self.backend._timer.stop()
 
     def test_pan_updates_ranges_without_rebuilding_history_and_saves_latest_view(self):

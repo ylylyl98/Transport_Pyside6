@@ -258,7 +258,8 @@ class MeasurementService(QObject):
         config = chain.get("drag_drive") or {}
         text = labels.get(mode, mode)
         if mode in ("single_drive", "dual"):
-            text += f" · SR551 ×10 · Rs = {config.get('series_resistance_ohm', 100000):g} Ω"
+            amplifier = "Direct ×1" if config.get("drive_preamp") == "none" else "SR551 ×10"
+            text += f" · {amplifier} · Rs = {config.get('series_resistance_ohm', 100000):g} Ω"
         return text
     @Property(str, notify=resolutionSummaryChanged)
     def resolutionSummary(self):

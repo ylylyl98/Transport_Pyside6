@@ -27,11 +27,10 @@ sample-side voltage divided by Lock-in output voltage. It starts unspecified;
 no 0.22 or unity default is assumed. The entered value is remembered. Set zero
 to return to Not specified. The ratio supports both attenuation and step-up.
 
-With ratio 0.22 and Sine Out 20 mV, the display estimates 4.4 mV and filenames
-add `VacEst4.4mV` after `ACout20mV` or `ACset20mV`. The latter tag still indicates
-whether the source setting was instrument-verified. This is always an estimate,
-not a calibrated or measured sample voltage. Use the same amplitude convention
-on both sides of the ratio; frequency/load dependence is not compensated.
+With a ratio of 0.22 and Sine Out of 20 mV, the display estimates 4.4 mV at the
+sample. New filenames use `AC20mV-est4.4mV` for an instrument snapshot or
+`ACset20mV-est4.4mV` for a saved setting. The value after `-est` is the
+user-ratio estimate. Use the same amplitude convention on both sides of the ratio.
 
 Metadata records `ac_voltage_ratio`, its definition, source `user estimate`, and
 `sample_ac_voltage_estimate_v`. Without a ratio or valid amplitude, the estimate

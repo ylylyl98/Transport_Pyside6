@@ -1,19 +1,19 @@
 # Drag / Drive with two lock-ins
 
-Choose **Signal chain → Measurement mode** explicitly. A new configuration starts
-in **Ordinary (one lock-in)**, which uses the original X/Y/DC conversion and does
-not require or read the Drive lock-in. The selection is remembered and shown in
-the main Instruments summary. Connecting two instruments does not select a mode.
+In the default interface, open **Instruments → Setup → Signal chain** and choose
+**Two lock-ins: Drag / Drive** under **Signal chain mode**. New configurations
+start in **Ordinary**, which uses the primary lock-in. The app remembers your choice.
 
-For Drag/Drive, choose **Drag / Drive (two lock-ins)**, set **Drive Rs** using the
-numeric field and **Ω / kΩ / MΩ** selector (initial value **100 kΩ**), then use **Devices →
-Connect All**. Reconnecting registers AI4 in the DAQ task. The original GPIB
+Under **Drive current conversion**, enter Rs in ohms (initial value **100000 Ω**)
+and select the amplifier setting for your wiring as described below. Connect or
+apply the connection changes under **Setup → Connections** after changing mode.
+Reconnecting registers AI4 in the DAQ task. The original GPIB
 interface is retained: Drag defaults to `GPIB1::08::INSTR`, Drive to
 `GPIB1::09::INSTR`. Change the interface if hardware discovery reports another one.
-Each instrument has its own controls under **Instruments → Lock-in →
-Drag / Primary** or **Drive**; all existing measurement tabs are reused.
+Each instrument has its own controls under **Instruments → Controls**.
 
-In Drag / Drive mode, **Signal chain** shows separate read-only **Drag sensitivity**
+In the Widgets interface, **Signal chain → Measurement mode** also contains the
+Drive amplifier checkbox and Rs. In Drag / Drive mode, the page shows separate read-only **Drag sensitivity**
 and **Drive sensitivity** values, with each connected address and readback status.
 Values use readable voltage units (for example, 50 mV and 100 mV). Each **Refresh**
 button runs that instrument's existing background panel refresh. Refresh, Apply,
@@ -23,7 +23,7 @@ the unverified value. Ordinary mode retains the original single-instrument field
 These rows display instrument readbacks; run-start calibration still independently
 reads and freezes both sensitivities for current conversion.
 
-Changing the Rs display unit converts the numeric value without changing the
+In Widgets, changing the Rs display unit converts the numeric value without changing the
 actual resistance: **100 kΩ = 100000 Ω = 0.1 MΩ**. The last resistance and display
 unit are remembered; existing saved resistance settings still load in kΩ.
 Calculations and metadata continue to use Ω. All units retain the existing
@@ -38,11 +38,19 @@ are locked during measurement.
 | AI3 | Drive lock-in CH1 / X |
 | AI4 | Drive lock-in CH2 / Y |
 
-The Drag branch uses the manually configured SR570 sensitivity. The Drive branch
-uses SR551 voltage gain **10**, with both SR551 A/B outputs connected to Drive
-lock-in A/B and **A-B** selected. SR551 presence and physical cables cannot be
-detected through the lock-in: its gain and presence are user configuration.
-This conversion assumes the SR551 measures the voltage across Rs.
+The Drag branch uses the manually configured SR570 sensitivity. For Drive,
+open **Instruments → Setup → Signal chain** and choose **Two lock-ins: Drag / Drive**
+or **Single lock-in: Drive**. Under **Drive current conversion**, enter the value
+of the series resistor (Rs) and set **Drive input uses a 10× voltage amplifier (SR551)**
+to match the wiring. The second lock-in control page also links to this setting.
+
+| Voltage path | Checkbox | How the software calculates Drive current |
+| --- | --- | --- |
+| Rs → SR551 → Drive lock-in | Checked (default) | Divide the lock-in input voltage by 10, then by Rs. Connect both SR551 outputs and select A-B. |
+| Rs → Drive lock-in directly | Unchecked | Divide the lock-in input voltage by Rs. Select A or A-B to match the wiring. |
+
+The checkbox changes software conversion. The app remembers the selection
+and records the effective gain with each Drive measurement.
 
 Set Drive to **External reference** using the common reference from Drag. Both
 lock-ins must report matching frequency and harmonic, CH1/CH2 X/Y routing,
@@ -60,11 +68,14 @@ lock-in input sensitivities in volts, and G570 the preamp gain in V/A:
 
 ```
 I_drag_X/Y  = V_AI0/1 * Sdrag / (10 * G570)
-I_drive_X/Y = V_AI3/4 * Sdrive / (10 * 10 * Rs_ohm)
+I_drive_X/Y = V_AI3/4 * Sdrive / (10 * Gdrive * Rs_ohm)
 Ids_DC      = V_AI2 / G570
 I_drag_R    = hypot(I_drag_X, I_drag_Y)
 I_drive_R   = hypot(I_drive_X, I_drive_Y)
 ```
+
+The fixed 10 converts the lock-in's 10 V full-scale analog output.
+Gdrive is the external voltage gain selected above (10 or 1).
 
 In dual mode the Y-axis menu includes Drag and Drive X/Y/R currents and the AI2
 DC current (`Ids_DC`). The first use of dual mode selects **4-Channel Compare**:
@@ -92,14 +103,15 @@ are absent. Zero Drive and missing/nonfinite inputs remain gaps. These ratios
 are dimensionless, support normalization and PNG comparison exports, and do
 not change acquired CSV files or the automatic measurement overview.
 
-With **Automatically save channel PNGs after measurements** enabled (the default
-in the History/Compare page), the background exporter waits for acquisition cleanup,
-then reads each saved CSV and writes into its adjacent **plots/** directory:
+With automatic channel PNG export enabled (the default; in Quick it is **View →
+Save channel PNGs after measurements**, in the retained Widgets viewer the
+**Automatically save channel PNGs after measurements** checkbox on the Curve Compare
+page), the background exporter waits for acquisition cleanup,
+then writes images directly into the folder containing each condition’s measurement CSV.
 
-- 1D runs: `<csv_stem>_<channel>.png` for each available current channel, plus
-  `<csv_stem>_DragDrive_2x2.png` (Drag X/Y left, Drive X/Y right).
-- 2D runs: `<csv_stem>_<channel>_heatmap.png`, plus
-  `<csv_stem>_DragDrive_2x2_heatmap.png`, using the saved fast/slow scan coordinates.
+- 1D runs produce an image per available current channel and a `DD_2x2` overview
+  with Drag X/Y on the left and Drive X/Y on the right.
+- 2D runs add `_heatmap` to the channel and overview names and use the saved fast/slow scan coordinates.
   Each panel has its own current scale and colorbar. Serpentine rows are placed at
   their measured coordinates, and missing points remain blank.
 
@@ -133,6 +145,6 @@ References: [SR850 manual](https://www.thinksrs.com/downloads/PDFs/Manuals/SR850
 
 ## Single lock-in measurement
 
-A run may use one lock-in for either Drag or Drive. Select the role to match the physical wiring and reconnect the cables manually before starting; the application does not switch them. The selected role, calibration and DAQ mapping are frozen for the run. In either single-instrument role, X and Y use DAQ ai0 and ai1. Drive uses the SR551 gain and series resistance conversion; Drag uses the current preamplifier calibration. The unmeasured role has no current values.
+A run may use one lock-in for either Drag or Drive. Select the role to match the physical wiring and reconnect the cables manually before starting; the application does not switch them. The selected role, calibration and DAQ mapping are frozen for the run. In either single-instrument role, X and Y use DAQ ai0 and ai1. Drive uses the selected voltage gain and series resistance. Drag uses the current preamplifier calibration. The unmeasured role has no current values.
 
 DAQ ai2 is a separate DC signal: enable it only when it is wired and set its own preamplifier gain. AC excitation source and measurement role are separate. An external or unspecified excitation is not inferred from the measuring lock-in's Sine Out, and no sample AC estimate is calculated from that output.

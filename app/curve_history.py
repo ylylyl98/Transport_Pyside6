@@ -50,6 +50,10 @@ class CurveData:
     groups: tuple[str, ...] = ()
     saved_conditions: dict = field(default_factory=dict)
     reversal_warning: np.ndarray = field(default_factory=lambda: np.array([], dtype=bool))
+    # Saved Field_quality_warning text per row ("" for a clean point).
+    quality_warning: tuple[str, ...] = ()
+    # Column the X values were actually read from (may differ from the request).
+    x_name: str = ""
 
 
 @dataclass
@@ -64,6 +68,14 @@ class CurveTrace:
     condition: str = ""
     saved_conditions: dict = field(default_factory=dict)
     reversal_warning: np.ndarray = field(default_factory=lambda: np.array([], dtype=bool))
+    quality_warning: tuple[str, ...] = ()
+    x_name: str = ""
+
+
+def quality_text(value):
+    """Normalize one saved Field_quality_warning cell; blank means clean."""
+    text = "" if value is None else str(value).strip()
+    return "" if text.lower() in ("", "nan", "none", "false", "0") else text
 
 
 def device_history_folder(save) -> Path:
@@ -252,6 +264,10 @@ def discover_history(root, cache=None) -> tuple[list[HistoryRecord], list[str]]:
                 metadata = {}
                 sidecar = path.with_name(path.stem + "_metadata.json")
                 stat = path.stat()
+                if not stat.st_size:
+                    # A reserved export name is empty until its staged data
+                    # replaces it. Opening it can block that rename on Windows.
+                    continue
                 meta_stat = sidecar.stat() if sidecar.exists() else None
                 matches = metadata_index.get(path.resolve(), [])
                 source_signatures = tuple(sorted((str(source), *source_signature, position)
@@ -372,8 +388,9 @@ def load_curve(path, x_name, signal, cache=None, fingerprint=None) -> CurveData:
         raise ValueError(f"Missing column: {x_name}")
     y, y_unit, signal_warnings = signal_values(headers, units, rows, signal)
     warnings.extend(signal_warnings)
-    xs, directions, groups, reversals = [], [], [], []
+    xs, directions, groups, reversals, qualities = [], [], [], [], []
     wi = headers.index("Field_reversal_warning") if "Field_reversal_warning" in headers else None
+    fi = headers.index("Field_quality_warning") if "Field_quality_warning" in headers else None
     qi = headers.index("Field_quality") if "Field_quality" in headers else None
     xi = headers.index(x_name) if x_name != "Step Index" else None
     di = next((headers.index(name) for name in ("Direction", "FastDirection") if name in headers), None)
@@ -383,12 +400,15 @@ def load_curve(path, x_name, signal, cache=None, fingerprint=None) -> CurveData:
         warning = str(row[wi]).strip().lower() if wi is not None else ""
         quality = str(row[qi]).strip().lower() if qi is not None else ""
         reversals.append(warning in ("true", "1", "1.0", "yes") or quality in ("readback_reversal", "readback_reversal_offset"))
+        if fi is not None:
+            qualities.append(quality_text(row[fi]))
         directions.append(normalize_direction(row[di]) if di is not None else "unknown")
         groups.append(", ".join(f"{name}={row[headers.index(name)]}" for name in group_names))
     x = np.asarray(xs, dtype=float)
     if not np.any(np.isfinite(x) & np.isfinite(y)):
         raise ValueError("No finite measurements for selected columns")
-    return CurveData(x, y, tuple(directions), units.get(x_name, ""), y_unit, warnings, tuple(groups), saved_conditions, np.asarray(reversals, dtype=bool))
+    return CurveData(x, y, tuple(directions), units.get(x_name, ""), y_unit, warnings, tuple(groups), saved_conditions,
+                     np.asarray(reversals, dtype=bool), tuple(qualities) if any(qualities) else (), x_name)
 
 
 def comparison_traces(records, x_name, signal, direction="All", cache=None):
@@ -412,7 +432,8 @@ def comparison_traces(records, x_name, signal, direction="All", cache=None):
                     continue
                 group = curve.groups[start]
                 label = f"{record.path.stem} [{value}] {group}"
-                traces.append(CurveTrace(record.path, label, value, x, y, *units, group, curve.saved_conditions, curve.reversal_warning[start:end]))
+                traces.append(CurveTrace(record.path, label, value, x, y, *units, group, curve.saved_conditions, curve.reversal_warning[start:end],
+                                         curve.quality_warning[start:end], curve.x_name))
                 added = True
             if added:
                 expected_units = units

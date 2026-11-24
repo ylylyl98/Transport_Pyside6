@@ -151,7 +151,7 @@ class CoSweepDerivedTests(unittest.TestCase):
         tab.sp_vds_start.setValue(0.1)
         tab.sp_vds_stop.setValue(0.1)
         derived_parts = tab._output_summary_parts()
-        self.assertIn("Doping-1to2", derived_parts)
+        self.assertIn("D-1to2", derived_parts)
         self.assertIn("E0.25to0.75", derived_parts)
         self.assertIn("Vds0.1V", derived_parts)
         self.assertFalse(any(part.startswith("fixed_Vtg_") for part in derived_parts))
@@ -195,10 +195,10 @@ class CoSweepDerivedTests(unittest.TestCase):
         tab._output_run_id = "20260928_210442"
         tab.refresh_output_preview()
         self.assertEqual(tab._planned_output.csv_name,
-                         "YZ324_1.67K0T_Doping-1to1_Vds0.9to1.1V_E0_rVtg1_17Hz_LIA200mV_Pre10nA_20260928_210442.csv")
+                         "YZ324_1.67K0T_D-1to1_Vds0.9to1.1V_E0_rVtg1_17Hz_LIA200mV_Pre10nA_20260928_210442.csv")
         tab.cbo_fast.setCurrentText("Vds")
         tab.cbo_slow.setCurrentText("Doping")
-        self.assertEqual(tab._output_summary_parts()[:2], ["Vds0.9to1.1V", "Doping-1to1"])
+        self.assertEqual(tab._output_summary_parts()[:2], ["Vds0.9to1.1V", "D-1to1"])
         tab.collect_params()
         self.assertEqual(tab.p.vds_source, "Keithley 2400")
         self.assertEqual(tab.p.coordinate_mode, "Derived")

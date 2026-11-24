@@ -1,5 +1,6 @@
 from PySide6 import QtCore, QtWidgets
 
+from app.drag_drive import DRIVE_PREAMP_HELP, DRIVE_PREAMP_LABEL, DRIVE_RS_HELP, drive_preamp_config
 from app.settings import get_app_settings
 from app.ui.widgets.safe_combo import SafeComboBox
 from app.ui.widgets.safe_spinbox import SafeDoubleSpinBox
@@ -32,6 +33,7 @@ class DragDriveSettings(QtWidgets.QGroupBox):
             self.cbo_mode.addItem(label, value)
         self.sp_rs = _ResistanceSpinBox()
         self.sp_rs.setAccessibleName('Drive series resistance')
+        self.sp_rs.setToolTip(DRIVE_RS_HELP)
         self.cbo_rs_unit = SafeComboBox()
         self.cbo_rs_unit.setAccessibleName('Drive series resistance unit')
         self.cbo_rs_unit.setToolTip('Changing units converts the value without changing the resistance.')
@@ -57,8 +59,13 @@ class DragDriveSettings(QtWidgets.QGroupBox):
         form.addRow('DC preamp gain (V/A):', self.sp_dc_gain)
         form.addRow('Excitation source:', self.cbo_excitation)
         form.addRow(rs_label, rs_input)
+        self.chk_sr551 = QtWidgets.QCheckBox(DRIVE_PREAMP_LABEL)
+        self.chk_sr551.setToolTip(DRIVE_PREAMP_HELP)
+        self.chk_sr551.setAccessibleDescription(DRIVE_PREAMP_HELP)
+        form.addRow(self.chk_sr551)
         QtWidgets.QWidget.setTabOrder(self.cbo_mode, self.sp_rs)
         QtWidgets.QWidget.setTabOrder(self.sp_rs, self.cbo_rs_unit)
+        QtWidgets.QWidget.setTabOrder(self.cbo_rs_unit, self.chk_sr551)
         self.lbl_hint = QtWidgets.QLabel()
         self.lbl_hint.setWordWrap(True)
         form.addRow(self.lbl_hint)
@@ -66,6 +73,7 @@ class DragDriveSettings(QtWidgets.QGroupBox):
         mode = str(settings.value('drag_drive/mode', 'dual' if settings.value('drag_drive/enabled', False, type=bool) else 'ordinary'))
         self.cbo_mode.setCurrentIndex(max(0, self.cbo_mode.findData(mode)))
         self.chk_dc.setChecked(settings.value('signal_chain/dc_enabled', True, type=bool))
+        self.chk_sr551.setChecked(settings.value('drag_drive/use_sr551', True, type=bool))
         old_amp = float(settings.value('rates/amp', 1e-7))
         self.sp_dc_gain.setValue(float(settings.value('signal_chain/dc_preamp_gain_v_per_a', 1 / old_amp if 0 < old_amp <= 1 else (old_amp if old_amp > 1 else 1e7))))
         self.cbo_excitation.setCurrentIndex(max(0, self.cbo_excitation.findData(str(settings.value('signal_chain/excitation_source', 'primary')))))
@@ -75,6 +83,7 @@ class DragDriveSettings(QtWidgets.QGroupBox):
         self.cbo_mode.currentIndexChanged.connect(self._edited)
         self.sp_rs.valueChanged.connect(self._edited)
         self.chk_dc.toggled.connect(self._edited)
+        self.chk_sr551.toggled.connect(self._edited)
         self.sp_dc_gain.valueChanged.connect(self._edited)
         self.cbo_excitation.currentIndexChanged.connect(self._edited)
         self.cbo_rs_unit.currentIndexChanged.connect(self._unit_changed)
@@ -86,7 +95,7 @@ class DragDriveSettings(QtWidgets.QGroupBox):
                 'dc_enabled': self.chk_dc.isChecked(), 'dc_preamp_gain_v_per_a': self.sp_dc_gain.value(),
                 'excitation_source': self.cbo_excitation.currentData(),
                 'series_resistance_ohm': self.sp_rs.value() * self._rs_factor,
-                'drive_preamp': 'SR551', 'drive_preamp_gain': 10.,
+                **drive_preamp_config(self.chk_sr551.isChecked()),
                 'preamp_source': 'user configuration', 'verified': False}
 
     def _set_resistance_display(self, ohms):
@@ -121,21 +130,26 @@ class DragDriveSettings(QtWidgets.QGroupBox):
             settings.setValue('signal_chain/' + key, config[key])
         settings.setValue('drag_drive/rs_ohm', config['series_resistance_ohm'])
         settings.setValue('drag_drive/rs_unit', self.cbo_rs_unit.currentText())
+        settings.setValue('drag_drive/use_sr551', self.chk_sr551.isChecked())
         settings.sync()
         self._update_enabled()
         self.changed.emit()
 
     def _update_enabled(self, *_):
         available = self._manager is None or (not self._manager.current_in_use() and not self._manager.is_busy())
-        dual = self.configuration()['enabled']
+        mode = self.cbo_mode.currentData()
         self.cbo_mode.setEnabled(available)
-        drive = self.configuration()['mode'] in ('single_drive', 'dual')
+        drive = mode in ('single_drive', 'dual')
         self.chk_dc.setEnabled(available)
         self.sp_dc_gain.setEnabled(available and self.chk_dc.isChecked())
         self.cbo_excitation.setEnabled(available)
         self.sp_rs.setEnabled(available and drive)
         self.cbo_rs_unit.setEnabled(available and drive)
-        self.lbl_hint.setText(
-            'Drag: AI0/AI1 + SR570. DC: AI2. Drive: AI3/AI4 + SR551 x10 (user configured). '
-            'Use Connect All after changing mode. Rs and both sensitivities are frozen per run.'
-            if dual else 'Single lock-in: AI0/AI1, optional DC AI2. Select Drag or Drive and manually rewire before a run; Drive uses SR551 x10 and Rs.')
+        self.chk_sr551.setEnabled(available and drive)
+        hint = {
+            'dual': 'Drag X/Y use AI0/AI1. Drive X/Y use AI3/AI4. Use Connect All after changing mode.',
+            'single_drive': 'Connect the Drive lock-in X/Y outputs to AI0/AI1.',
+            'single_drag': 'Connect the Drag lock-in X/Y outputs to AI0/AI1.',
+            'ordinary': 'The primary lock-in X/Y outputs use AI0/AI1.',
+        }[mode]
+        self.lbl_hint.setText(f'{hint} {DRIVE_PREAMP_HELP}' if drive else hint)

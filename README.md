@@ -80,7 +80,7 @@ examples, and troubleshooting are in the [setup guide](docs/user-setup.md).
 | **B-field Gate Scan** | Repeat gate scans at a sequence of APS100 magnetic-field targets. |
 | **B-field Sweep** | Sweep APS100 continuously, or measure prescribed field points with temperature stability checks on APS100 / attoDRY2100; supports fixed bias conditions and round trips. |
 
-Live plots support channel selection and a four-channel view. **History** opens
+Live plots support channel selection and a four-channel view. **Analysis** opens
 an independent viewer for saved curves, maps, measured line cuts, normalization,
 and comparison. Analysis can export PNGs and companion CSVs without changing the
 original measurements. See the [measurement guide](docs/measurement-guide.md)
@@ -107,7 +107,7 @@ and [history and export guide](docs/history-and-export.md).
 4. Monitor the live plot and status. After a stop request, wait for instrument
    operations and cleanup to complete. **STOP / zeroing does not mean the
    magnetic field is zero.**
-5. Inspect the saved CSVs and use **History** to compare or export results.
+5. Inspect the saved CSVs and use **Analysis** to compare or export results.
 
 Data is stored below `<data folder>/<operator>/<sample ID>/`, with subfolders
 and metadata depending on the measurement. Choose your own data location;
@@ -152,7 +152,7 @@ hardware and **do not certify physical instruments**.
 | --- | --- |
 | [User setup](docs/user-setup.md) / [中文](docs/user-setup.zh-CN.md) | Downloads, drivers, configuration, updates, and troubleshooting. |
 | [Measurement guide](docs/measurement-guide.md) | Sweep controls, live plots, data output, and safety behavior. |
-| [History and exports](docs/history-and-export.md) | Comparison, maps/cuts, normalization, PNG and CSV exports. |
+| [Analysis and exports](docs/history-and-export.md) | Comparison, maps/cuts, normalization, PNG and CSV exports. |
 | [Tests and releases](docs/github-release.md) | CI, artifacts, checksums, and version-tag releases (Chinese). |
 | [Developer notes](docs/developer-notes.md) | Source layout, launch behavior, and implementation details. |
 | [Documentation index](docs/README.md) | Instrument guides, migration notes, and dated audit records; languages are labeled. |

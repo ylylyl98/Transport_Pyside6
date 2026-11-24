@@ -155,10 +155,10 @@ class WorkspaceLayoutTests(unittest.TestCase):
                 tab.run_panel.set_running(True)
                 tab.run_panel.set_running(False)
                 deadline = time.monotonic() + 15
-                while time.monotonic() < deadline and not (path.parent / "plots/run_Ids_DC.png").exists():
+                while time.monotonic() < deadline and not (path.parent / "run_run_Ids_DC.png").exists():
                     self.app.processEvents()
                     QtTest.QTest.qWait(30)
-                self.assertTrue((path.parent / "plots/run_Ids_DC.png").exists())
+                self.assertTrue((path.parent / "run_run_Ids_DC.png").exists())
                 self.assertEqual(w.tab_curve_compare.process.state(), QtCore.QProcess.ProcessState.NotRunning)
             finally:
                 tab.run_panel.set_running(False)

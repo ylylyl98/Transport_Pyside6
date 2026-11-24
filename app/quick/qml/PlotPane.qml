@@ -10,6 +10,7 @@ Pane {
     property bool showAxisSelector: true
     property bool showChannelSelector: true
     property bool showLayoutSelector: true
+    property bool showOverlayAxisSelector: true
     property bool showExport: true
     property bool showRangeSelector: true
     property string pointNoun: "samples"
@@ -416,10 +417,12 @@ Pane {
                     wheelEnabled: false
                     onActivated: if (root.plotModel) root.plotModel.channel = currentText
                 }
-                Label { visible: !root.directAxes && root.plotModel && root.plotModel.layout === "overlay" && !root.plotModel.isHeatmap; text: "Overlay Y axes"; color: Theme.muted }
+                Label { visible: overlayAxes.visible; text: "Overlay Y axes"; color: Theme.muted }
                 SelectBox {
+                    id: overlayAxes
                     objectName: "plotOverlayAxes"
-                    visible: !root.directAxes && root.plotModel && root.plotModel.layout === "overlay" && !root.plotModel.isHeatmap
+                    visible: root.showOverlayAxisSelector && !root.directAxes && root.plotModel
+                        && root.plotModel.layout === "overlay" && !root.plotModel.isHeatmap
                     Layout.fillWidth: true
                     model: ["Shared Y axis", "Independent left / right Y axes"]
                     currentIndex: root.plotModel && root.plotModel.overlayAxis === "dual" ? 1 : 0

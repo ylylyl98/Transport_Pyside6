@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime
 
 from PySide6.QtCore import QObject, Property, Signal, Slot, QTimer
 
 from app.device_manager import DeviceManager
+from app.drag_drive import DRIVE_PREAMP_HELP, DRIVE_PREAMP_LABEL, DRIVE_RS_HELP, drive_preamp_config
 from app.engine.transport_tasks import TaskLane
 from app.models import Connections, SaveRoot
 from app.settings import get_app_settings
@@ -26,6 +28,7 @@ class InstrumentService(QObject):
     signalFieldsChanged = Signal()
     messageRaised = Signal(str)
     calibrationChanged = Signal()
+    gateTargetConfirmed = Signal(str, int, str)
 
     def __init__(self, parent=None, *, manager=None, settings=None, offline=False):
         super().__init__(parent)
@@ -36,6 +39,7 @@ class InstrumentService(QObject):
         self._active = lambda: False
         self._message = "Offline preview — hardware access is blocked" if offline else "Ready"
         self._readbacks = {}
+        self._gate_target_revisions = {}
         self._resources = {}
         try:
             self._manual_step = checked_value(field("step", "Manual step", .1, min=.001, max=1.), self.settings.value("manual/step_v", .1))
@@ -88,6 +92,7 @@ class InstrumentService(QObject):
             "ac_contact": str(s.value("signal_chain/ac_contact", "")),
             "ac_voltage_ratio": float(s.value("signal_chain/ac_voltage_ratio", 0) or 0),
             "series_resistance_ohm": float(s.value("drag_drive/rs_ohm", 100000)),
+            "use_sr551": s.value("drag_drive/use_sr551", True, type=bool),
             "signal_chain_mode": self.connections.signal_chain_mode,
             "dc_enabled": self.connections.dc_enabled,
             "dc_preamp_gain_v_per_a": float(s.value("signal_chain/dc_preamp_gain_v_per_a", 1 / amp if 0 < amp <= 1 else (amp if amp > 1 else 1e7))),
@@ -171,11 +176,13 @@ class InstrumentService(QObject):
     @Property('QVariantList', notify=signalFieldsChanged)
     def signalFields(self):
         v = self.calibration
+        drive = v["signal_chain_mode"] in ("single_drive", "dual")
         return [field("signal_chain_mode", "Signal chain mode", v["signal_chain_mode"], options=[{"label": label, "value": mode} for label, mode in [("Ordinary", "ordinary"), ("Single lock-in: Drag", "single_drag"), ("Single lock-in: Drive", "single_drive"), ("Two lock-ins: Drag / Drive", "dual")]], group="Signal chain"),
                 field("dc_enabled", "Acquire DC (AI2)", v["dc_enabled"], group="Signal chain"),
                 field("dc_preamp_gain_v_per_a", "DC preamp gain (V/A)", v["dc_preamp_gain_v_per_a"], min=1e-3, max=1e15, group="Signal chain", visible=v["dc_enabled"]),
                 field("excitation_source", "Excitation source", v["excitation_source"], options=[{"label": label, "value": value} for label, value in [("Primary lock-in", "primary"), ("External", "external"), ("Unspecified", "unspecified")]], group="Signal chain"),
-                field("series_resistance_ohm", "Drive series resistance (Ω)", v["series_resistance_ohm"], min=.001, max=1e12, group="Optional Drive channel", visible=v["signal_chain_mode"] in ("single_drive", "dual")),
+                field("use_sr551", DRIVE_PREAMP_LABEL, v["use_sr551"], group="Drive current conversion", visible=drive, description=DRIVE_PREAMP_HELP),
+                field("series_resistance_ohm", "Drive series resistor Rs (Ω)", v["series_resistance_ohm"], min=.001, max=1e12, group="Drive current conversion", visible=drive, description=DRIVE_RS_HELP),
                 field("preamp_sensitivity_a", "Preamp sensitivity (A/V)", v["preamp_sensitivity_a"], min=1e-15, max=1, group="Manual signal conversion", visible=v["signal_chain_mode"] != "single_drive"),
                 field("lockin_sensitivity_v", "Lock-in sensitivity (V)", v["lockin_sensitivity_v"], min=1e-12, max=10,
                       readOnly=self.manager.is_connected("lockin"),
@@ -203,10 +210,11 @@ class InstrumentService(QObject):
                                connectionStatus=connection_status,
                                canRamp=bool(target_available and protection), canZero=bool(target_available),
                                canRead=bool(gate and not self.busy and self.manager.is_connected(name)),
-                               protectionApplied=bool(protection), mode=str(rb.get("mode", "")),
+                               protectionApplied=bool(protection), mode=rb.get("mode") or self.manager.connected_mode(name),
                                voltage=self._number(rb.get("measured_voltage")),
                                setVoltage=self._number(rb.get("set_voltage")),
                                measuredVoltage=self._number(rb.get("measured_voltage")),
+                               readbackTime=rb.get("received_at", ""),
                                maxVoltage=self._number(rb.get("max_source_voltage_v")),
                                currentCompliance=self._number(rb.get("current_compliance_a")),
                                complianceTripped=rb.get("current_compliance_tripped"),
@@ -292,7 +300,8 @@ class InstrumentService(QObject):
                 elif key == "dc_enabled":
                     self.connections.dc_enabled = value
                 setting_key = {"preamp_sensitivity_a": "rates/amp", "lockin_sensitivity_v": "rates/lkn",
-                               "frequency_hz": "lockin/frequency_hz", "signal_chain_mode": "drag_drive/mode", "series_resistance_ohm": "drag_drive/rs_ohm"}.get(key, "signal_chain/" + key)
+                               "frequency_hz": "lockin/frequency_hz", "signal_chain_mode": "drag_drive/mode",
+                               "series_resistance_ohm": "drag_drive/rs_ohm", "use_sr551": "drag_drive/use_sr551"}.get(key, "signal_chain/" + key)
             else:
                 setattr(self.connections, key, value)
                 if key in ADDRESS_KEYS:
@@ -353,10 +362,15 @@ class InstrumentService(QObject):
             elif name == "ramp":
                 from app.constants import V_LIMIT
                 target = checked_value(field("target", "Manual gate target", 0., min=-V_LIMIT, max=V_LIMIT), args["target"])
-                self.manager.ramp_gate(str(args["device"]), target)
+                device = str(args["device"])
+                revision = int(args.get("editRevision", 0))
+                if self.manager.ramp_gate(device, target):
+                    self._gate_target_revisions[device] = revision
             elif name == "step":
                 delta = checked_value(field("delta", "Manual step", .1, min=-1., max=1.), args["delta"])
-                self.manager.step_gate(str(args["device"]), delta)
+                device = str(args["device"])
+                if self.manager.step_gate(device, delta):
+                    self._gate_target_revisions.pop(device, None)
             elif name == "read":
                 self.manager.read_gate_currents(names=[str(args["device"])])
             elif name == "daq":
@@ -391,6 +405,7 @@ class InstrumentService(QObject):
     def _status(self, name, state, _detail):
         if state != "ok":
             self._readbacks.pop(name, None)
+            self._gate_target_revisions.pop(name, None)
             if name == "daq":
                 self._daq_readbacks.clear()
             if name in ("lockin", "lockin_drive"):
@@ -421,12 +436,23 @@ class InstrumentService(QObject):
         self.changed.emit()
 
     def _read(self, currents, message):
-        self._readbacks.update({name: dict(value) if isinstance(value, dict) else {} for name, value in currents.items()})
+        received_at = datetime.now().strftime("%H:%M:%S")
+        for name, value in currents.items():
+            readback = dict(value) if isinstance(value, dict) else {}
+            if not readback.get("error") and any(
+                self._number(readback.get(key)) != "—" for key in ("measured_voltage", "current")
+            ):
+                readback["received_at"] = received_at
+            self._readbacks[name] = readback
         self._report(message)
 
-    def _manual_done(self, name, _ok, message, result):
+    def _manual_done(self, name, ok, message, result):
+        revision = self._gate_target_revisions.pop(name, 0)
         self._readbacks[name] = {**self._readbacks.get(name, {}), **result}
         self._report(message)
+        confirmed = self._number(result.get("set_voltage"))
+        if ok and revision and confirmed != "—":
+            self.gateTargetConfirmed.emit(name, revision, confirmed)
 
     def _daq_done(self, channel, ok, message, state):
         self._daq_readbacks[int(channel)] = {**state, **({"error": str(message)} if not ok else {})}
@@ -455,6 +481,8 @@ class InstrumentService(QObject):
         primary = self.lockins.get("lockin")
         v = self.calibration
         dual = dict(mode=v["signal_chain_mode"], enabled=self.connections.drag_drive_enabled, series_resistance_ohm=v["series_resistance_ohm"], dc_enabled=v["dc_enabled"], dc_preamp_gain_v_per_a=v["dc_preamp_gain_v_per_a"])
+        if v["signal_chain_mode"] in ("single_drive", "dual"):
+            dual.update(drive_preamp_config(v["use_sr551"]))
         return SignalChainSnapshot(frequency_hz=v["frequency_hz"], lockin_sensitivity_v=v["lockin_sensitivity_v"],
             preamp_sensitivity_a=v["preamp_sensitivity_a"], lockin_settings=primary.settings_snapshot() if primary else None,
             experiment_context=self.context_provider(), ac_contact=v["ac_contact"], ac_voltage_ratio=v["ac_voltage_ratio"] or None,

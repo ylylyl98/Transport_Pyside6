@@ -8,8 +8,18 @@ import threading
 from dataclasses import asdict, dataclass, is_dataclass
 from typing import Iterable
 
-from app.models import SaveRoot
+from app.models import BFieldTransportParams, CoParams, DualGateParams, LineSweepParams, PhotocurrentParams, SaveRoot
 from app.utils import _sanitize_base
+
+
+_DEFAULT_LABELS = {
+    "vds_sweep": (DualGateParams.base_name, "dual_gate"),
+    "gate_scan": (LineSweepParams.base_name, "gate_scan"),
+    "map_2d": (CoParams.base_name, "dual_gate_cosweep"),
+    "sweep_1d": (CoParams.base_name, "dual_gate_cosweep"),
+    "photocurrent": (PhotocurrentParams.base_name, "pcspec"),
+    "bfield_transport": (BFieldTransportParams.base_name, "bfield_transport"),
+}
 
 
 @dataclass(frozen=True)
@@ -127,15 +137,21 @@ def compose_output_stem(
     """Build a filename with the user stem as its authoritative run label."""
     clean_device_id = sanitize_segment(device_id, "device")
     clean_measurement_type = sanitize_segment(measurement_type, "measurement")
-    clean_user_stem = _sanitize_base(str(filename_stem or ""))
+    original_user_stem = str(filename_stem or "")
+    compact_label, legacy_label = _DEFAULT_LABELS.get(clean_measurement_type, (clean_measurement_type, ""))
+    clean_user_stem = _sanitize_base(original_user_stem)
+    if legacy_label and original_user_stem == legacy_label:
+        clean_user_stem = compact_label
     fallback_label = sanitize_segment(
-        filename_measurement_type or clean_measurement_type,
-        clean_measurement_type,
+        filename_measurement_type or compact_label,
+        compact_label,
     )
     filename_label = clean_user_stem or fallback_label
     clean_parts = [sanitize_segment(part, "") for part in summary_parts]
     clean_parts = [part for part in clean_parts if part]
-    amplitude_pattern = r"AC(?:out|set)[0-9.eE+\-]+[fpnumkMG]?V"
+    voltage_pattern = r"[0-9.eE+\-]+[fpnumkMG]?V"
+    paired_amplitude_pattern = rf"AC(?:set)?{voltage_pattern}-est{voltage_pattern}"
+    amplitude_pattern = rf"(?:AC(?:out|set){voltage_pattern}|{paired_amplitude_pattern})"
     contact_parts = list(dict.fromkeys(part for part in clean_parts
         if part.startswith("AC") and not re.fullmatch(amplitude_pattern, part)))
     clean_parts = [part for part in clean_parts if part not in contact_parts]
@@ -147,8 +163,9 @@ def compose_output_stem(
     # repeating exact structured tags already entered in the free-form label.
     tags = set(clean_parts)
     has_ac_amplitude = any(re.fullmatch(amplitude_pattern, part) for part in clean_parts)
-    estimate_pattern = r"VacEst[0-9.eE+\-]+[fpnumkMG]?V"
-    has_ac_estimate = any(re.fullmatch(estimate_pattern, part) for part in clean_parts)
+    estimate_pattern = rf"VacEst{voltage_pattern}"
+    has_ac_estimate = any(re.fullmatch(pattern, part) for part in clean_parts
+                          for pattern in (estimate_pattern, paired_amplitude_pattern))
     label_parts = filename_label.split('_')
     label_parts = [part for part in label_parts if part not in tags and not (
         has_ac_amplitude and re.fullmatch(amplitude_pattern, part)) and not (

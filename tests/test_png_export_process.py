@@ -103,8 +103,8 @@ class PngProcessTests(unittest.TestCase):
             self.assertNotIn("error", completed[0])
             self.assertEqual(completed[0]["warnings"], [])
             self.assertEqual({Path(output).name for output in completed[0]["outputs"]},
-                             {f"dual_grid_{name}_heatmap.png" for name in
-                              ("I_drag_X", "I_drag_Y", "I_drive_X", "I_drive_Y", "DragDrive_2x2")})
+                             {f"dual_grid_run_{name}_heatmap.png" for name in
+                              ("I_drag_X", "I_drag_Y", "I_drive_X", "I_drive_Y", "DD_2x2")})
 
     def test_coordinator_freezes_paths_and_waits_for_worker_cleanup(self):
         from app.ui.measurement_png_coordinator import MeasurementPngCoordinator
@@ -143,7 +143,7 @@ class PngProcessTests(unittest.TestCase):
             queue = PngExportProcess()
             queue.submit({"kind": "run", "csv_paths": [str(csv)], "measurement": "vds_sweep"})
             queue.shutdown()
-            self.wait_for(lambda: (root / "plots/run_Ids_DC.png").exists())
+            self.wait_for(lambda: (root / "run_run_Ids_DC.png").exists())
 
     def test_elapsed_time_does_not_delete_accepted_queue_files(self):
         from app.ui.png_export_process import PngExportProcess
@@ -175,7 +175,7 @@ class PngProcessTests(unittest.TestCase):
             self.wait_for(lambda: len(completed) == 2)
             self.assertNotEqual(first_pid, ready[-1]["pid"])
             self.assertEqual(len(completed[-1]["outputs"]), 1)
-            self.assertTrue((root / "plots/restart_Ids_DC.png").exists())
+            self.assertTrue((root / "restart_run_Ids_DC.png").exists())
 
     def test_reload_drains_old_jobs_and_preserves_jobs_submitted_during_reload(self):
         from app.ui.png_export_process import PngExportProcess
@@ -197,8 +197,8 @@ class PngProcessTests(unittest.TestCase):
             self.wait_for(lambda: len(completed) == 2 and bool(reloaded))
             self.assertNotEqual(first_pid, ready[-1]["pid"])
             self.assertTrue(reloaded[-1]["ok"])
-            self.assertTrue((root / "plots/old_Ids_DC.png").exists())
-            self.assertTrue((root / "plots/new_Ids_DC.png").exists())
+            self.assertTrue((root / "old_run_Ids_DC.png").exists())
+            self.assertTrue((root / "new_run_Ids_DC.png").exists())
             self.assertFalse(any(result.get("error") for result in completed))
 
     def test_shutdown_during_reload_still_finishes_newly_accepted_job(self):
@@ -213,7 +213,7 @@ class PngProcessTests(unittest.TestCase):
             queue.request_reload()
             queue.submit({"kind": "run", "csv_paths": [str(csv)], "measurement": "vds_sweep"})
             queue.shutdown()
-            self.wait_for(lambda: (root / "plots/closing_Ids_DC.png").exists())
+            self.wait_for(lambda: (root / "closing_run_Ids_DC.png").exists())
 
     def test_shutdown_after_old_worker_decides_to_exit_hands_jobs_to_successor(self):
         import sys
@@ -257,7 +257,7 @@ worker.main()
                 queue.shutdown()
             finally:
                 (root / "release").touch()
-            self.wait_for(lambda: (root / "plots/handoff_Ids_DC.png").exists())
+            self.wait_for(lambda: (root / "handoff_run_Ids_DC.png").exists())
 
     def test_replacement_startup_exit_reports_reload_failure_and_can_retry_durable_jobs(self):
         import sys
@@ -299,7 +299,7 @@ worker.main()
             queue.request_reload()
             self.wait_for(lambda: len(results) == 3 and len(reloads) == 2)
             self.assertTrue(reloads[-1]["ok"])
-            self.assertTrue((root / "plots/retry_Ids_DC.png").exists())
+            self.assertTrue((root / "retry_run_Ids_DC.png").exists())
 
 
 if __name__ == "__main__":

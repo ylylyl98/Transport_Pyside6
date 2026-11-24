@@ -159,7 +159,7 @@ ColumnLayout {
                 ScrollView {
                     id: driveScroll; objectName: "instrumentScroller4"
                     clip: true; contentWidth: availableWidth; ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                    LockinInstrumentSection { width: driveScroll.availableWidth; lockin: appBackend.driveLockin; drive: true; measurementActive: appBackend.measurement.active }
+                    LockinInstrumentSection { width: driveScroll.availableWidth; lockin: appBackend.driveLockin; drive: true; measurementActive: appBackend.measurement.active; onOpenSignalChain: pane.section = 6 }
                 }
             }
         }
@@ -205,16 +205,16 @@ ColumnLayout {
                     ColumnLayout {
                         width: signalScroll.availableWidth
                         spacing: 10
-                        Label { text: "Set the signal conversion, then read settings in the lock-in pages to verify calibration."; color: Theme.muted; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                        Label { text: "Choose the mode that matches your wiring. Select a Drive mode to set the amplifier gain and series resistor."; color: Theme.muted; wrapMode: Text.Wrap; Layout.fillWidth: true }
                         Repeater {
-                            model: ["Signal chain", "Optional Drive channel", "Manual signal conversion", "Lock-in calibration", "Sample AC estimate"]
+                            model: ["Signal chain", "Drive current conversion", "Manual signal conversion", "Lock-in calibration", "Sample AC estimate"]
                             delegate: ColumnLayout {
                                 id: signalGroup
                                 required property string modelData
                                 readonly property var groupFields: pane.instruments.signalFields.filter(item => item.group === modelData)
                                 visible: groupFields.some(item => item.visible !== false && !item.hidden)
                                 Layout.fillWidth: true
-                                ActionButton { id: signalToggle; objectName: "signalGroup_" + signalGroup.modelData; text: (checked ? "- " : "+ ") + signalGroup.modelData; checkable: true; checked: signalGroup.modelData === "Signal chain"; Layout.fillWidth: true }
+                                ActionButton { id: signalToggle; objectName: "signalGroup_" + signalGroup.modelData; text: (checked ? "- " : "+ ") + signalGroup.modelData; checkable: true; checked: signalGroup.modelData !== "Sample AC estimate"; Layout.fillWidth: true }
                                 FieldForm { visible: signalToggle.checked; fields: signalGroup.groupFields.map(item => Object.assign({}, item, {group: ""})); target: pane.instruments; locked: pane.instruments.busy; Layout.fillWidth: true }
                             }
                         }

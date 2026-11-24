@@ -12,6 +12,7 @@ if os.environ.get('TRANSPORT_OFFLINE_VERIFICATION') != '1':
     raise unittest.SkipTest('Use verify_offline.py')
 
 import numpy as np
+from PIL import Image
 from PySide6 import QtCore, QtWidgets
 from app.analysis_csv_export import csv_bytes
 from app.analysis_export import export_automatic
@@ -52,7 +53,7 @@ class OverlayExportTests(unittest.TestCase):
             snapshot['view']['overlay_axis'] = mode
             fig = build_analysis_figure(snapshot)
             self.assertEqual(len(fig.axes), axes_count)
-            self.assertIn('Ids_DC + Ids_X', fig.texts[0].get_text())
+            self.assertEqual(fig.texts[0].get_text(), 'Ids_DC + Ids_X')
             lines = [line for axis in fig.axes for line in axis.lines]
             self.assertEqual({line.get_color() for line in lines}, {'#2978d5', '#cf650b'})
             self.assertEqual({line.get_linestyle() for line in lines}, {'-', '--'})
@@ -100,6 +101,8 @@ class OverlayExportTests(unittest.TestCase):
         self.assertTrue(snapshot['panels']['Ids_X']['traces'])
         self.assertFalse(any('using Ids_X' in w for w in snapshot['warnings']))
         result = export_automatic(snapshot)
+        with Image.open(result['outputs'][0]) as image:
+            self.assertEqual(image.info['Title'], 'Ids_DC + Ids_X')
         payload = json.loads(Path(result['view_path']).read_text(encoding='utf-8'))
         self.assertEqual(payload['view']['overlay_channels'], ['Ids_DC','Ids_X'])
         self.assertEqual(payload['view']['overlay_axis'], 'dual')

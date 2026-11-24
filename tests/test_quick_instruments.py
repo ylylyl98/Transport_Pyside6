@@ -47,6 +47,16 @@ class QuickInstrumentTests(unittest.TestCase):
         self.assertNotEqual(self.service.connections.gate1, "GPIB0::99::INSTR")
         self.assertIn("cleanup", self.service.message)
 
+    def test_drive_gain_survives_reload_and_is_locked_during_acquisition(self):
+        self.service.setValue("signal_chain_mode", "single_drive")
+        self.assertEqual(self.service.signal_chain_snapshot().drag_drive["drive_preamp_gain"], 10.)
+        self.service.setValue("use_sr551", False)
+        self.service._load()
+        self.service.set_active_provider(lambda: True)
+        self.service.setValue("use_sr551", True)
+        config = self.service.signal_chain_snapshot().drag_drive
+        self.assertEqual((config["drive_preamp"], config["drive_preamp_gain"]), ("none", 1.))
+
     def test_offline_commands_never_reach_manager(self):
         with patch.object(self.service.manager, "connect_all") as connect:
             self.service.command("connect", {})

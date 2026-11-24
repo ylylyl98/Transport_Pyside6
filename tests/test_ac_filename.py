@@ -7,18 +7,16 @@ from app.run_output import compose_output_stem
 class ACFilenameTests(unittest.TestCase):
     def test_new_estimate_replaces_stale_estimate_in_user_stem(self):
         name = compose_output_stem('sample','map','test_VacEst4.4mV',
-                                  ['ACout20mV','VacEst2mV'],'run')
-        self.assertNotIn('VacEst4.4mV',name)
-        self.assertEqual(name.count('VacEst'),1)
+                                  ['AC20mV-est2mV'],'run')
+        self.assertEqual(name, 'sample_test_AC20mV-est2mV_run')
 
     def test_user_ratio_is_estimate_and_does_not_change_current_calibration(self):
         from app.signal_chain import signal_chain_metadata
         original = SignalChainSnapshot(17, .2, 1e-8, lockin_settings={
             'source':'instrument', 'values':{'sine_out_v':.02}})
-        self.assertFalse(any(p.startswith('VacEst') for p in signal_chain_filename_parts(original)))
+        self.assertIn('ACout20mV', signal_chain_filename_parts(original))
         estimated = replace(original, ac_voltage_ratio=.22)
-        self.assertIn('ACout20mV', signal_chain_filename_parts(estimated))
-        self.assertIn('VacEst4.4mV', signal_chain_filename_parts(estimated))
+        self.assertIn('AC20mV-est4.4mV', signal_chain_filename_parts(estimated))
         metadata = signal_chain_metadata(estimated)
         self.assertAlmostEqual(metadata['sample_ac_voltage_estimate_v'], .0044)
         self.assertEqual(metadata['ac_voltage_ratio_source'], 'user estimate')
@@ -26,7 +24,7 @@ class ACFilenameTests(unittest.TestCase):
         self.assertEqual(estimated.preamp_gain_v_per_a, original.preamp_gain_v_per_a)
         for ratio in (None, 0, -1, float('nan'), float('inf')):
             invalid = replace(original, ac_voltage_ratio=ratio)
-            self.assertFalse(any(p.startswith('VacEst') for p in signal_chain_filename_parts(invalid)))
+            self.assertFalse(any('-est' in p for p in signal_chain_filename_parts(invalid)))
 
     def test_ratio_ui_persists_clears_and_updates_filename_preview(self):
         from unittest.mock import patch
@@ -43,7 +41,7 @@ class ACFilenameTests(unittest.TestCase):
             window.lockin_panel.sp_sine_out.setValue(.02)
             dock.sp_ac_ratio.setValue(.22)
             self.assertIn('4.4mV', dock.lbl_ac_estimate.text())
-            self.assertIn('VacEst4.4mV', window.tab_cosweep._planned_output.stem)
+            self.assertIn('ACset20mV-est4.4mV', window.tab_cosweep._planned_output.stem)
             self.assertEqual(window.signal_chain_snapshot().ac_voltage_ratio, .22)
             with patch('app.ui.dock.ConnDock._start_scan'):
                 reopened = ConnDock()
@@ -53,7 +51,7 @@ class ACFilenameTests(unittest.TestCase):
             finally:
                 reopened.close()
             dock.sp_ac_ratio.setValue(0)
-            self.assertNotIn('VacEst', window.tab_cosweep._planned_output.stem)
+            self.assertNotIn('-est', window.tab_cosweep._planned_output.stem)
             self.assertIsNone(window.signal_chain_snapshot().ac_voltage_ratio)
         finally:
             window.close()
@@ -61,8 +59,8 @@ class ACFilenameTests(unittest.TestCase):
 
     def test_contact_follows_description_before_scan_parameters(self):
         name = compose_output_stem('YZ324', 'map', '1.67K0T',
-            ['Vds0.8to1.3V', '17Hz', 'ACout20mV', 'ACMoTe2E2'], 'run')
-        self.assertEqual(name, 'YZ324_1.67K0T_ACMoTe2E2_Vds0.8to1.3V_17Hz_ACout20mV_run')
+            ['Vds0.8to1.3V', '17Hz', 'AC20mV-est4.4mV', 'ACMoTe2E2'], 'run')
+        self.assertEqual(name, 'YZ324_1.67K0T_ACMoTe2E2_Vds0.8to1.3V_17Hz_AC20mV-est4.4mV_run')
 
     def test_existing_contact_keeps_its_position_in_description(self):
         name = compose_output_stem('YZ324', 'map', '1.67K0T_ACMoTe2E2_DCMoTe2E1',

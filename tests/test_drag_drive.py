@@ -67,7 +67,8 @@ class DualConversionTests(unittest.TestCase):
             result = export_run({'csv_paths': [str(path)], 'measurement': 'bfield_transport'})
             self.assertFalse(result['warnings'], result['warnings'])
             self.assertEqual({Path(p).stem for p in result['outputs']},
-                             {'bfield_transport_I_drag_X', 'bfield_transport_I_drive_X'})
+                             {'bfield_transport_run_I_drag_X', 'bfield_transport_run_I_drive_X'})
+            self.assertEqual({Path(p).parent for p in result['outputs']}, {path.parent})
 
     def test_analog_output_queries_use_each_models_routing_and_expansion_codes(self):
         from test_lockin_control import make_session
@@ -315,6 +316,34 @@ class DualPreflightTests(unittest.TestCase):
                 capture_run_signal_chain(SignalChainSnapshot(drag_drive=dual_config()), manager)
             self.assertEqual(manager.current_in_use(), set())
 
+    def test_sr551_choice_scales_only_drive_and_checks_the_wired_input(self):
+        from app.drag_drive import acquire_current_sample, drive_preamp_config
+        for mode in ('dual', 'single_drive'):
+            with self.subTest(mode=mode):
+                manager = self.manager()
+                drive = manager.sessions['lockin_drive' if mode == 'dual' else 'lockin']
+                def sample(use_sr551):
+                    config = dict(mode=mode, series_resistance_ohm=100000., **drive_preamp_config(use_sr551))
+                    frozen = capture_run_signal_chain(SignalChainSnapshot(drag_drive=config), manager)
+                    self.assertEqual(frozen.drag_drive['drive_preamp_gain'], 10. if use_sr551 else 1.)
+                    return acquire_current_sample(manager.sessions['daq'], 1, 1e7, 200., {'drag_drive': frozen.drag_drive})
+
+                drive.values['input_config'] = 1
+                amplified = sample(True)
+                direct = sample(False)
+                for key, value in amplified.items():
+                    if key.startswith('I_drive_'):
+                        self.assertAlmostEqual(direct[key], value * 10., delta=1e-20)
+                    elif not math.isnan(value):
+                        self.assertEqual(direct[key], value)
+                drive.values['input_config'] = 0
+                self.assertEqual(sample(False)['I_drive_X'], direct['I_drive_X'])
+                with self.assertRaisesRegex(RuntimeError, 'A-B'):
+                    sample(True)
+                drive.values['input_config'] = 2
+                with self.assertRaisesRegex(RuntimeError, 'voltage input'):
+                    sample(False)
+
     def test_second_lockin_missing_or_busy_blocks_capture(self):
         for busy in (False, True):
             manager = self.manager()
@@ -352,7 +381,7 @@ class DualPreflightTests(unittest.TestCase):
         control.cbo_mode.setCurrentIndex(1)
         self.assertTrue(window.connections.drag_drive_enabled)
         self.assertIn('Drag / Drive', window.instrument_workspace.summary.text())
-        self.assertIn('DragDrive', signal_chain_filename_parts(window.signal_chain_snapshot()))
+        self.assertIn('DD', signal_chain_filename_parts(window.signal_chain_snapshot()))
         bfield = window.tab_bfield_transport
         self.assertIn('I_drive_X', bfield.plot._y_axis_options)
         controller = window.bfield_transport_controller

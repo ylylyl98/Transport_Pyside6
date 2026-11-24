@@ -44,7 +44,7 @@ file, stop and contact the maintainer. Do not disable Windows security checks.
    Open `Transport/Transport.exe` inside the extracted folder. Keep
    `TransportWorker.exe`, `_internal`, and all other bundled files together;
    do not run inside the ZIP or copy only the main EXE.
-4. For saved measurements, use **History** in the main window, or the independent
+4. For saved measurements, use **Analysis** in the main window, or the independent
    history command below. Viewing saved data does not require connecting instruments.
 
 The EXE includes its Python runtime and application libraries. You do not need
@@ -166,8 +166,9 @@ measurements and safe cleanup.
    [Drag / Drive wiring guide](drag-drive.md) for the channel assignments.
 5. **Signal chain** and **Drag / primary lock-in:** review preamp sensitivity,
    lock-in calibration, reference settings, and any voltage ratio used for sample
-   AC estimates. Enable **Use Drive lock-in for Drag / Drive** only when that
-   second lock-in and its wiring are present. See
+   AC estimates. Select **Two lock-ins: Drag / Drive** when both instruments are wired.
+   Under **Drive current conversion**, enter Rs and check **Drive input uses a 10× voltage amplifier (SR551)**
+   if the voltage across Rs passes through the SR551. Clear it for a direct connection. See
    [lock-in control](lockin-control.md) and [Drag / Drive](drag-drive.md).
 6. If using a magnet or temperature controller, complete its configuration below
    first. Configure the system in the local setup JSON as described below and
@@ -183,7 +184,7 @@ measurements and safe cleanup.
    they change, even if the saved configuration is unchanged.
 7. Review the chosen measurement's trajectory, ranges, source selection, timing,
    and output location before starting. **View → Save channel PNGs after
-   measurements** controls automatic image export. **History** opens saved data
+   measurements** controls automatic image export. **Analysis** opens saved data
    for the configured sample.
 
 Cloud tests validate software with simulated devices. They do not establish the

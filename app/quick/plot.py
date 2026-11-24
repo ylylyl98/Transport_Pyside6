@@ -31,6 +31,7 @@ AXIS_KEYS = {'Step Index': 'index', 'Vtg': 'vtg', 'Vbg': 'vbg', 'Vds': 'vds',
              'Doping': 'doping', 'E-field': 'efield', 'Wavelength': 'x', 'B': 'x',
              'B-field': 'x'}
 DEFAULT_CHANNELS = ['Ids_DC', 'Ids_X', 'Ids_Y', 'Ids_Keithley']
+MAP_REVERSAL_KEYS = {'x': 'map_x_reversed', 'y': 'map_y_reversed', 'color': 'map_color_reversed'}
 
 
 def channel_unit(channel):
@@ -225,6 +226,10 @@ def color_table(name):
     return COLOR_TABLES[canonical]
 
 
+def reversed_colormap(name):
+    return name[:-2] if name.lower().endswith('_r') else name + '_r'
+
+
 class PlotModel(QObject):
     changed = Signal()
     frameReady = Signal()
@@ -236,6 +241,7 @@ class PlotModel(QObject):
         super().__init__(parent)
         self._traces = []
         self._heatmap = None
+        self._cut_guide = None
         self._snapshot = {}
         self._plan = {}
         self._run = False
@@ -266,6 +272,7 @@ class PlotModel(QObject):
         self._clim = None
         self._last_auto_clim = (0., 1.)
         self._cmap = 'viridis'
+        self._map_reversed = dict.fromkeys(MAP_REVERSAL_KEYS, False)
         self._dirty = False
         self.revision = 0
         self._timer = QTimer(self)
@@ -306,12 +313,18 @@ class PlotModel(QObject):
                                      for trace, _, _ in self.traces(channel) if (trace.label or self._overlay) and not trace.marker))
         if any(self._has_reversal(trace) for channel in self.channels() for trace, _, _ in self.traces(channel)):
             entries.append('Readback reversal')
+        if any(self._has_quality(trace) for channel in self.channels() for trace, _, _ in self.traces(channel)):
+            entries.append('Field quality warning')
         return entries
 
     @staticmethod
-    def _has_reversal(trace):
-        flags = trace.columns.get('Field_reversal_warning')
+    def _has_reversal(trace, name='Field_reversal_warning'):
+        flags = trace.columns.get(name)
         return flags is not None and np.any(np.isfinite(flags.values) & (flags.values != 0))
+
+    @classmethod
+    def _has_quality(cls, trace):
+        return cls._has_reversal(trace, 'Field_quality_warning')
 
     def display_legend(self, trace, channel):
         text = self.legend_text(trace)
@@ -503,7 +516,7 @@ class PlotModel(QObject):
         self.preferencesChanged.emit()
         self.changed.emit()
     interactionMode = Property(str, lambda s: s._interaction, _set_interaction, notify=changed)
-    colorMap = Property(str, lambda s: s._cmap, lambda s, v: s.setColorMap(v), notify=changed)
+    colorMap = Property(str, lambda s: s.map_colormap(), lambda s, v: s.setColorMap(v), notify=changed)
     colorMapOptions = Property('QStringList', lambda s: COLOR_MAP_NAMES, constant=True)
 
     def _resolve_axis(self):
@@ -608,8 +621,12 @@ class PlotModel(QObject):
                 flags = np.zeros(len(x))
             if len(flags) != len(x):
                 raise ValueError('Trace reversal flags must match X and Y lengths')
+            quality = trace.get('quality_warning')
+            quality = (np.array([bool(value) for value in quality], dtype=float)
+                       if quality is not None and len(quality) == len(x) else np.zeros(len(x)))
             result.append(Trace({'x': NumericBuffer(x), 'y': NumericBuffer(y),
-                                 'Field_reversal_warning': NumericBuffer(flags)},
+                                 'Field_reversal_warning': NumericBuffer(flags),
+                                 'Field_quality_warning': NumericBuffer(quality)},
                                 str(trace.get('label', '')), str(trace.get('direction', '')),
                                 str(trace.get('channel', '')), str(trace.get('color', '')),
                                 marker=str(trace.get('marker', '')), style=str(trace.get('style', 'auto'))))
@@ -619,11 +636,12 @@ class PlotModel(QObject):
         self._count = sum(t.columns['x'].size for t in result)
         self._queue(True)
 
-    def setHeatmap(self, data, xLabel='', yLabel='', zLabel=''):
+    def setHeatmap(self, data, xLabel='', yLabel='', zLabel='', *, cut_guide=None):
         self._tick_values = {}
         self._overlay = False
         self._two = False
         self._heatmap = prepare_heatmap(data)
+        self._cut_guide = cut_guide
         bounds = finite_bounds(self._heatmap['z'])
         if bounds is not None:
             self._last_auto_clim = padded_limits(bounds) if bounds[0] == bounds[1] else bounds
@@ -715,9 +733,29 @@ class PlotModel(QObject):
         self.viewChanged.emit()
         self._queue()
 
+    def display_limits(self, channel=None):
+        xlim, ylim = self.limits(channel)
+        if self._heatmap is not None:
+            xlim = xlim[::-1] if self._map_reversed['x'] else xlim
+            ylim = ylim[::-1] if self._map_reversed['y'] else ylim
+        return xlim, ylim
+
+    def set_range_reversed(self, axis, reverse):
+        if self._heatmap is None or axis not in self._map_reversed or self._map_reversed[axis] == reverse:
+            return
+        self._map_reversed[axis] = reverse
+        self.viewChanged.emit()
+        self._queue(True)
+
+    def map_colormap(self):
+        if self._heatmap is not None and self._map_reversed['color']:
+            return reversed_colormap(self._cmap)
+        return self._cmap
+
     @Slot(str)
     def setColorMap(self, name):
         self._cmap = next((key for key in COLOR_TABLES if key.lower() == str(name).lower()), 'viridis')
+        self._map_reversed['color'] = False
         self.preferencesChanged.emit()
         self.viewChanged.emit()
         self._queue(True)
@@ -759,6 +797,10 @@ class PlotModel(QObject):
                 'manual_y': [c in self._manual_y for c in channels], 'clim': list(self.color_limits()),
                 'clim_auto': self._clim is None, 'cmap': self._cmap,
                 'map_xlim': list(xlim), 'map_ylim': ylims[0], 'xRangeMode': self._range_mode}
+        if self._heatmap is not None:
+            map_x, map_y = self.display_limits()
+            view.update(map_xlim=list(map_x), map_ylim=list(map_y), cmap=self.map_colormap())
+            view.update({key: self._map_reversed[axis] for axis, key in MAP_REVERSAL_KEYS.items()})
         if (self._four or self._overlay or self._two) and self._heatmap is None:
             view.update(four_channels=self._four, channel_order=channels,
                         channel_views={c: {'xlim': list(self.limits(c)[0]), 'ylim': list(self.limits(c)[1]),
@@ -910,10 +952,12 @@ class PlotModel(QObject):
 
     @Slot('QVariantMap')
     def applyView(self, view):
-        def limits(value):
+        def limits(value, *, map_bounds=False):
             if value is None or len(value) != 2:
                 return None
             low, high = (float(v) for v in value)
+            if map_bounds and low > high:
+                low, high = high, low
             if not math.isfinite(low) or not math.isfinite(high) or low >= high:
                 raise ValueError('Axis limits must be finite and increasing')
             return low, high
@@ -931,9 +975,23 @@ class PlotModel(QObject):
                 self._overlay_axis = view['overlay_axis']
         if 'signal' in view:
             self._channel = str(view['signal'])
+        if self._heatmap is not None:
+            for axis, bounds_key in (('x', 'map_xlim'), ('y', 'map_ylim')):
+                reverse_key = MAP_REVERSAL_KEYS[axis]
+                if reverse_key in view:
+                    self._map_reversed[axis] = bool(view[reverse_key])
+                elif bounds_key in view:
+                    bound = view[bounds_key]
+                    self._map_reversed[axis] = bool(bound is not None and len(bound) == 2
+                                                    and float(bound[0]) > float(bound[1]))
+            if MAP_REVERSAL_KEYS['color'] in view or 'cmap' in view:
+                self._map_reversed['color'] = bool(view.get(MAP_REVERSAL_KEYS['color'], False))
         if 'xlim' in view or 'map_xlim' in view:
-            self._manual_x = limits(view.get('xlim', view.get('map_xlim'))) if view.get('manual_x', True) else None
+            bound = view.get('xlim', view.get('map_xlim'))
+            self._manual_x = (limits(bound, map_bounds=self._heatmap is not None and 'xlim' not in view)
+                              if view.get('manual_x', True) else None)
         ys = view.get('ylim')
+        map_y = ys is None and self._heatmap is not None
         if ys is None and 'map_ylim' in view:
             ys = [view['map_ylim']]
         if ys and isinstance(ys[0], (int, float)):
@@ -942,7 +1000,7 @@ class PlotModel(QObject):
             self._manual_y.clear()
             flags = view.get('manual_y', [True] * len(ys))
             for c, bound, manual in zip(self.channels(), ys, flags):
-                if manual and (value := limits(bound)) is not None:
+                if manual and (value := limits(bound, map_bounds=map_y)) is not None:
                     self._manual_y[c] = value
         if (self._four or self._overlay or self._two) and view.get('channel_views'):
             self._manual_y.clear()
@@ -954,6 +1012,10 @@ class PlotModel(QObject):
             self._clim = None if view.get('clim_auto', False) else limits(view['clim'])
         if 'cmap' in view:
             self._cmap = str(view['cmap'])
+            if self._heatmap is not None and self._map_reversed['color']:
+                # Captured views use the effective palette so that the PNG renderer
+                # and older readers can reproduce the view from its colormap name.
+                self._cmap = reversed_colormap(self._cmap)
         if view.get('xRangeMode') in (FULL_SWEEP, ACQUIRED_DATA):
             self._range_mode = view['xRangeMode']
         self.viewChanged.emit()
@@ -1215,13 +1277,13 @@ class QuickPlot(QQuickPaintedItem):
         curve_rows = [(name, trace, x, y) for name in display_channels for trace, x, y in model.traces(name)]
         endpoints = []
         overlays = []
-        xlim, ylim = model.limits(channel)
+        xlim, ylim = model.display_limits(channel)
         indexed = {'Point order', 'Step Index', 'Range endpoint'}
         preferred = getattr(model, '_tick_values', {})
         xticks = axis_ticks(xlim, max(2, min(9, int(rect.width() / 110) + 1)), model.xLabel in indexed, preferred.get('x'))
         yticks = axis_ticks(ylim, max(2, min(7, int(rect.height() / 55) + 1)), model.channelLabel(channel) in indexed, preferred.get('y'))
-        xstep = xticks[1] - xticks[0] if len(xticks) > 1 else xlim[1] - xlim[0]
-        ystep = yticks[1] - yticks[0] if len(yticks) > 1 else ylim[1] - ylim[0]
+        xstep = xticks[1] - xticks[0] if len(xticks) > 1 else abs(xlim[1] - xlim[0])
+        ystep = yticks[1] - yticks[0] if len(yticks) > 1 else abs(ylim[1] - ylim[0])
         painter.setPen(QColor('#344154' if self._dark else '#dce3ed'))
         for value in xticks:
             x = rect.left() + (value - xlim[0]) / (xlim[1] - xlim[0]) * rect.width()
@@ -1263,6 +1325,8 @@ class QuickPlot(QQuickPaintedItem):
         painter.setClipRect(rect)
         if model.isHeatmap:
             painter.drawImage(rect, self._heatmap_image(rect, xlim, ylim))
+            if model._cut_guide is not None:
+                self._paint_cut_guide(painter, rect, xlim, ylim, *model._cut_guide)
         else:
             for row_index, (source_channel, trace, x, y) in enumerate(curve_rows):
                 index = model.channels().index(source_channel) if overlay or model.layout == 'two' else row_index
@@ -1327,6 +1391,17 @@ class QuickPlot(QQuickPaintedItem):
                         diamond.lineTo(px - 5, py)
                         diamond.closeSubpath()
                         painter.drawPath(diamond)
+                quality = trace.columns.get('Field_quality_warning')
+                if quality is not None:
+                    # Hollow squares mark saved Field_quality_warning points.
+                    size = min(x.size, y.size, quality.size)
+                    mask = np.isfinite(quality.values[:size]) & (quality.values[:size] != 0) & np.isfinite(x.values[:size]) & np.isfinite(y.values[:size])
+                    painter.setPen(QPen(QColor('#b87400'), 1.5))
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    for xx, yy in zip(x.values[:size][mask], y.values[:size][mask]):
+                        px = rect.left() + (xx - xlim[0]) / (xlim[1] - xlim[0]) * rect.width()
+                        py = rect.bottom() - (yy - ylim[0]) / (ylim[1] - ylim[0]) * rect.height()
+                        painter.drawRect(QRectF(px - 6, py - 6, 12, 12))
         painter.restore()
         if dual:
             self._paint_right_axis(painter, rect, display_channels[1])
@@ -1338,6 +1413,8 @@ class QuickPlot(QQuickPaintedItem):
             if any(model._has_reversal(trace) for _, trace, _, _ in curve_rows):
                 warning = Trace(label='Readback reversal', color='#b87400')
                 legends.insert(0, (warning, 0, ''))
+            if any(model._has_quality(trace) for _, trace, _, _ in curve_rows):
+                legends.insert(0, (Trace(label='Field quality warning', color='#b87400'), 0, ''))
             if legends:
                 available = max(1, min(4, int(rect.height() / 36)))
                 shown = legends[:available]
@@ -1381,11 +1458,31 @@ class QuickPlot(QQuickPaintedItem):
             painter.drawText(QRectF(-rect.height() / 2, -12, rect.height(), 22), Qt.AlignmentFlag.AlignHCenter, model.channelLabel(channel))
         painter.restore()
 
+    def _paint_cut_guide(self, painter, rect, xlim, ylim, axis, value):
+        first, last = xlim if axis == 'x' else ylim
+        if not min(first, last) <= value <= max(first, last) or first == last:
+            return
+        fraction = (value - first) / (last - first)
+        if axis == 'x':
+            x = rect.left() + fraction * rect.width()
+            start, end = QPointF(x, rect.top()), QPointF(x, rect.bottom())
+        else:
+            y = rect.bottom() - fraction * rect.height()
+            start, end = QPointF(rect.left(), y), QPointF(rect.right(), y)
+        # Alternate light and dark segments so the guide spans both ends of a diverging palette.
+        painter.setPen(QPen(QColor(255, 255, 255, 215), 1))
+        painter.drawLine(start, end)
+        pen = QPen(QColor(28, 32, 38), 1)
+        pen.setDashPattern([5, 4])
+        painter.setPen(pen)
+        painter.drawLine(start, end)
+
     def _heatmap_image(self, rect, xlim, ylim):
         model, h = self._model, self._model._heatmap
         width, height = max(1, int(rect.width())), max(1, int(rect.height()))
         clim = model.color_limits()
-        key = (model.revision, width, height, tuple(xlim), tuple(ylim), clim, model._cmap)
+        cmap = model.map_colormap()
+        key = (model.revision, width, height, tuple(xlim), tuple(ylim), clim, cmap)
         if self._image_cache and self._image_cache[0] == key:
             return self._image_cache[1]
         ex, ey = cell_edges(h['x']), cell_edges(h['y'])
@@ -1400,14 +1497,14 @@ class QuickPlot(QQuickPaintedItem):
         normalized = np.nan_to_num((values - clim[0]) / (clim[1] - clim[0]), nan=0., posinf=1., neginf=0.)
         indices = np.minimum((np.clip(normalized, 0, 1) * 256).astype(np.int32), 255)
         rgba = np.full((height, width, 4), 255, dtype=np.uint8)
-        rgba[:, :, :3] = color_table(model._cmap)[indices]
+        rgba[:, :, :3] = color_table(cmap)[indices]
         rgba[~valid] = (29, 37, 50, 255) if self._dark else (255, 255, 255, 255)
         image = QImage(rgba.data, width, height, width * 4, QImage.Format.Format_RGBA8888).copy()
         self._image_cache = key, image
         return image
 
     def _paint_colorbar(self, painter, rect):
-        table = color_table(self._model._cmap)
+        table = color_table(self._model.map_colormap())
         bar = QRectF(rect.right() + 13, rect.top(), 15, rect.height())
         for i in range(256):
             painter.fillRect(QRectF(bar.left(), bar.bottom() - (i + 1) * bar.height() / 256,
@@ -1429,7 +1526,7 @@ class QuickPlot(QQuickPaintedItem):
             return
         channel, rect = hit
         self._pressed = {'channel': channel, 'rect': rect, 'position': event.position(),
-                         'limits': self._model.limits(channel),
+                         'limits': self._model.display_limits(channel),
                          'views': self._interaction_views(channel),
                          'mode': 'pan' if event.button() == Qt.MouseButton.MiddleButton else self._model.interactionMode}
         self._drag = event.position()
@@ -1487,7 +1584,7 @@ class QuickPlot(QQuickPaintedItem):
     def _interaction_views(self, channel):
         model = self._model
         names = model.channels() if model.layout == 'overlay' and model.overlayAxis == 'dual' else [channel]
-        return {name: model.limits(name) for name in names}
+        return {name: model.display_limits(name) for name in names}
 
 
 _registered = False

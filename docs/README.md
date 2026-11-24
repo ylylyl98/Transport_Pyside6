@@ -22,7 +22,7 @@ ZIP, and `SHA256SUMS.txt` for both downloads.
 | --- | --- | --- |
 | [用户安装与配置](user-setup.zh-CN.md) / [User setup](user-setup.md) | 中文 / English | 必装和可选组件、首次配置、设置备份、更新与故障排查 / Prerequisites, configuration, backup, updates, troubleshooting |
 | [Measurement guide](measurement-guide.md) | English | 六种测量、轨迹、实时图、数据和安全 / Six modes, trajectories, live plots, data, safety |
-| [History and exports](history-and-export.md) | English | 历史比较、归一化、二维图和导出 / History, normalization, maps, exports |
+| [Analysis and exports](history-and-export.md) | English | 历史比较、归一化、二维图和导出 / History, normalization, maps, exports |
 | [Developer notes](developer-notes.md) | English | 源码启动、目录、缓存、开发及实现细节 / Source launch, layout, caching, development details |
 
 ## 使用和开发

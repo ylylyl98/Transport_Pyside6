@@ -809,7 +809,7 @@ class GateScanFieldBatchTests(unittest.TestCase):
         self.assertEqual(len(starts), 2)
         self.assertIn("Vtg0to1V_Vbg0V_Vds0V_Fwd", starts[0][1].csv_path)
         self.assertNotIn("_C1_", starts[0][1].csv_path)
-        self.assertIn("E0to1_Doping0_Vds0V_rVbg1_Fwd", starts[1][1].csv_path)
+        self.assertIn("E0to1_D0_Vds0V_rVbg1_Fwd", starts[1][1].csv_path)
         self.assertNotIn("_C2_", starts[1][1].csv_path)
         self.assertTrue(any(call[0] == "condition" for call in self.tab.calls))
 

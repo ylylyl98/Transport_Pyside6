@@ -53,7 +53,7 @@ class DragDriveExportTests(unittest.TestCase):
         path, meta = self.run_files()
         before = path.read_bytes(), meta.read_bytes()
         result = export_run({"metadata_path": str(meta)})
-        expected = {f"dual_{name}.png" for name in ("Ids_DC", *DUAL_SIGNALS)} | {"dual_DragDrive_2x2.png"}
+        expected = {f"dual_run_{name}.png" for name in ("Ids_DC", *DUAL_SIGNALS)} | {"dual_run_DD_2x2.png"}
         self.assertEqual({Path(p).name for p in result["outputs"]}, expected)
         self.assertEqual(result["warnings"], [])
         for output in result["outputs"]:
@@ -68,18 +68,23 @@ class DragDriveExportTests(unittest.TestCase):
 
     def capture_figures(self, meta):
         captured = {}
-        def capture(figure, output, title, description):
-            captured[Path(output).name] = (figure, title, description)
+        from app.png_export import _run_png_paths
+
+        def capture(figure, source, product, title, description):
+            output = next(_run_png_paths(source, product))
+            captured[output.name] = (figure, title, description)
             self.addCleanup(figure.clear)
-        with patch("app.png_export._write_png", side_effect=capture):
+            return output
+
+        with patch("app.png_export._write_run_png", side_effect=capture):
             result = export_run({"metadata_path": str(meta)})
         return captured, result
 
     def test_overview_position_units_shared_x_and_unjoined_passes(self):
         _path, meta = self.run_files()
         figures, _result = self.capture_figures(meta)
-        self.assertIn("dual_DragDrive_2x2.png", figures)
-        fig = figures["dual_DragDrive_2x2.png"][0]
+        self.assertIn("dual_run_DD_2x2.png", figures)
+        fig = figures["dual_run_DD_2x2.png"][0]
         axes = {ax.get_title(): ax for ax in fig.axes}
         self.assertEqual(set(axes), {"Drag X", "Drag Y", "Drive X", "Drive Y"})
         drag_x, drag_y, drive_x, drive_y = (axes[name] for name in ("Drag X", "Drag Y", "Drive X", "Drive Y"))
@@ -101,10 +106,10 @@ class DragDriveExportTests(unittest.TestCase):
         path, meta = self.run_files(grid=True, partial=True)
         before = path.read_bytes(), meta.read_bytes()
         figures, result = self.capture_figures(meta)
-        expected = {f"dual_{name}_heatmap.png" for name in ("Ids_DC", *DUAL_SIGNALS)} | {"dual_DragDrive_2x2_heatmap.png"}
+        expected = {f"dual_run_{name}_heatmap.png" for name in ("Ids_DC", *DUAL_SIGNALS)} | {"dual_run_DD_2x2_heatmap.png"}
         self.assertEqual(set(figures), expected)
         self.assertEqual(result["warnings"], [])
-        fig, title, description = figures["dual_DragDrive_2x2_heatmap.png"]
+        fig, title, description = figures["dual_run_DD_2x2_heatmap.png"]
         axes = {ax.get_title(): ax for ax in fig.axes if ax.get_title()}
         self.assertEqual(set(axes), {"Drag X", "Drag Y", "Drive X", "Drive Y"})
         for name in ("Drag X", "Drive X"):
@@ -120,14 +125,14 @@ class DragDriveExportTests(unittest.TestCase):
     def test_heatmap_pngs_are_written_and_missing_channel_does_not_hide_others(self):
         path, meta = self.run_files(grid=True, empty_channel=True)
         result = export_run({"metadata_path": str(meta)})
-        self.assertIn(str(self.root / "plots/dual_DragDrive_2x2_heatmap.png"), result["outputs"])
+        self.assertIn(str(self.root / "dual_run_DD_2x2_heatmap.png"), result["outputs"])
         self.assertEqual(len(result["outputs"]), 7)
         self.assertTrue(any("I_drive_Y" in warning for warning in result["warnings"]))
         for output in result["outputs"]:
             with Image.open(output) as image:
                 self.assertEqual(image.size, (2400, 1800) if "2x2" in output else (1200, 900))
         figures, _result = self.capture_figures(meta)
-        fig = figures["dual_DragDrive_2x2_heatmap.png"][0]
+        fig = figures["dual_run_DD_2x2_heatmap.png"][0]
         axis = next(ax for ax in fig.axes if ax.get_title() == "Drive Y")
         self.assertTrue(any("No finite data" in text.get_text() for text in axis.texts))
 
@@ -139,8 +144,8 @@ class DragDriveExportTests(unittest.TestCase):
         data.update(measurement="photocurrent", csv_paths=[str(path), str(other)])
         meta.write_text(json.dumps(data))
         figures, _result = self.capture_figures(meta)
-        self.assertIn("dual_DragDrive_2x2.png", figures)
-        self.assertIn("condition_2_DragDrive_2x2.png", figures)
+        self.assertIn("dual_run_DD_2x2.png", figures)
+        self.assertIn("condition_2_run_DD_2x2.png", figures)
 
     def test_running_metadata_is_not_exported(self):
         _path, meta = self.run_files()

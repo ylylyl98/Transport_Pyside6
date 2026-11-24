@@ -25,8 +25,7 @@ def gate_scan_filename_parts(params: LineSweepParams, signal_chain) -> list[str]
             else:
                 parts.append(f"{axis}{start:g}V")
     else:
-        axis = "Doping" if params.derived_axis == "Doping" else "E"
-        fixed = "E" if axis == "Doping" else "Doping"
+        axis, fixed = ("D", "E") if params.derived_axis == "Doping" else ("E", "D")
         parts.extend([f"{axis}{params.derived_start:g}to{params.derived_stop:g}",
                       f"{fixed}{params.derived_fixed:g}"])
         if params.derived_vds_mode == "Swept":

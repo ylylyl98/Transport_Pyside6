@@ -54,7 +54,7 @@ class MeasurementFilenameTests(unittest.TestCase):
         tab.cbo_ratio_target.setCurrentIndex(tab.cbo_ratio_target.findData("Vtg"))
         tab.chk_sweep_bidirectional.setChecked(False)
         parts = tab._output_summary_parts()
-        self.assertEqual(parts, ["Doping-1to1", "E0.2", "Vds0.1V", "rVtg2", "Fwd", "17Hz", "LIA200mV", "Pre10nA"])
+        self.assertEqual(parts, ["D-1to1", "E0.2", "Vds0.1V", "rVtg2", "Fwd", "17Hz", "LIA200mV", "Pre10nA"])
         tab.btn_derived_vbias_swept.setChecked(True)
         tab.sp_derived_vds_start.setValue(-0.5)
         tab.sp_derived_vds_stop.setValue(0.5)
