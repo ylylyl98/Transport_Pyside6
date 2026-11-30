@@ -2,7 +2,7 @@
 
 This guide describes the default Qt Quick interface. For installation, EXE downloads and launch options, see [Setup and launch](user-setup.md) ([中文](user-setup.zh-CN.md)). The retained Widgets frontend is selected with `--widgets`; its labels can differ.
 
-The application coordinates Keithley 2400 source meters, an NI DAQ device and an SP-2300 monochromator for electrical transport and photocurrent measurements. It plots acquired data while saving each measurement to CSV.
+The application coordinates Keithley 2400 source meters (2400/2401, and 236/237/238 as 2-wire voltage sources), an NI DAQ device and an SP-2300 monochromator for electrical transport and photocurrent measurements. It plots acquired data while saving each measurement to CSV.
 
 > **Laboratory software:** This program can change instrument outputs. Verify cable routing, instrument limits, compliance settings, and the selected hardware addresses before every run. Software safeguards are helpful, but they are not a replacement for laboratory safety procedures or hardware interlocks.
 
@@ -82,6 +82,7 @@ entered value. The source's voltage range determines its programming resolution:
 These are **source programming** resolutions, not voltage measurement resolutions
 or output accuracy. See the [Keithley 2400/2401 specifications](https://download.tek.com/document/SPEC-2400LV_C_L_May2013.pdf).
 The application's existing voltage limits still apply; this table does not extend them.
+The table above applies to 2400/2401 only. The Keithley 236/237/238 is also supported as a 2-wire voltage source and is auto-detected at connect time on its configured GPIB address. Its limits are: 4-wire Ohms mode is rejected; source ranges are 1.1 V, 11 V and 110 V with 100 µV, 1 mV and 10 mV programming increments; the maximum source limit is 110 V; and current compliance goes up to 100 mA. A change to the maximum voltage selects the matching source range immediately. This 236 support has been checked on a Model 236 (firmware A10) with the output open-circuit and at most ±1 V; operation with a load, compliance limiting and the output waveform during ramps and range changes have not been verified.
 
 All measurement modes and manual voltage controls round physical Keithley targets
 to the nearest programming increment, including fixed gates, derived-coordinate
@@ -196,7 +197,7 @@ Quick-added Vds uses Keithley 2400; the source remains editable in the condition
 ### Optional second bias source
 
 The original Vds source is **Bias 1**. Configure an additional Keithley 2400/2401
-as **G4 / Bias 2** in Connections & protection, with its own address, voltage
+(or 236/237/238 voltage source) as **G4 / Bias 2** in Connections & protection, with its own address, voltage
 limit and current compliance. Its address is empty by default. Existing saved
 recipes load with Bias 2 **Disabled** and need no additional instrument.
 

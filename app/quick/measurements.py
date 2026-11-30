@@ -18,6 +18,7 @@ from PySide6.QtCore import QObject, Property, Signal, Slot, QTimer
 from app.models import LineSweepParams, BFIELD_DISPLAY_SCALES, BFIELD_RATE_DISPLAY_SCALE
 from utils.config import cfg
 from app.constants import V_LIMIT
+from app.vds_source import vds_source_label
 from app.experiment_metadata import capture_run_signal_chain
 from app.signal_chain import SignalChainSnapshot, signal_chain_metadata
 from app.quick.output_preview import output_spec, preview_output
@@ -436,7 +437,7 @@ class MeasurementService(QObject):
                 count = math.ceil(round(abs(params.vds_stop-params.vds_start)/params.vds_step, 9)) + 1
                 total = count * (2 if params.sweep_both_ways else 1)
                 return (f"Vds: {params.vds_start:g} → {params.vds_stop:g} V, {params.vds_step:g} V per point\n"
-                        f"Fixed Vtg={params.vtg_set:g} V, Vbg={params.vbg_set:g} V; {params.vds_source}\n"
+                        f"Fixed Vtg={params.vtg_set:g} V, Vbg={params.vbg_set:g} V; {vds_source_label(params.vds_source)}\n"
                         f"{total:,} points; {'forward + backward' if params.sweep_both_ways else 'forward only'}; "
                         f"{params.n_sample} averages; acquisition delay at least {total*params.delay:g} s")
             if mode == 3:

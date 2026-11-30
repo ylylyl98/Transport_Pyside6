@@ -46,6 +46,7 @@ from app.ui.tabs.base_tab import BaseMeasurementTab
 from app.ui.widgets.collapsible_section import CollapsibleSection
 from app.ui.widgets.bias2_editor import Bias2Editor
 from app.ui.widgets.safe_combo import SafeComboBox
+from app.vds_source import KEITHLEY_VDS_LABEL, vds_source_label
 from app.ui.widgets.expandable_line_edit import ExpandableLineEdit
 from app.ui.widgets.safe_spinbox import SafeDoubleSpinBox, SafeSpinBox
 from app.ui.widgets.status_panel import SectionHeader, StatusPanel
@@ -624,7 +625,7 @@ class BFieldTransportTab(BaseMeasurementTab):
     @staticmethod
     def _condition_values(condition):
         condition.refresh_gates()
-        source = "K2400" if condition.vds_source == "Keithley 2400" else (
+        source = KEITHLEY_VDS_LABEL if condition.vds_source == "Keithley 2400" else (
             "DAQ" if condition.vds_source == "NI DAQ AO" else condition.vds_source
         )
         return ["✓" if condition.enabled else "", condition.name, f"{condition.doping:g}", f"{condition.efield:g}", f"{condition.vds:g}", source, str(condition.ao_channel), f"{condition.vtg:g}", f"{condition.vbg:g}", condition.bias2_mode, f"{condition.bias2_voltage:g}", f"{condition.bias2_offset:g}", f"{condition.bias2_ramp:g}"]
@@ -680,7 +681,7 @@ class BFieldTransportTab(BaseMeasurementTab):
                     if column == 0:
                         item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
                     else:
-                        item.setToolTip(condition.vds_source if column == 5 else value)
+                        item.setToolTip(vds_source_label(condition.vds_source) if column == 5 else value)
                     self.condition_table.setItem(row, column, item)
         finally:
             self.condition_table.blockSignals(False)
@@ -787,7 +788,7 @@ class BFieldTransportTab(BaseMeasurementTab):
         state = "Enabled" if condition.enabled else "Disabled"
         self.lbl_condition_details.setText(
             f"{condition.name} | {state} | Doping {condition.doping:g} | "
-            f"E-field {condition.efield:g} | Vds {condition.vds:g} V from {condition.vds_source} | "
+            f"E-field {condition.efield:g} | Vds {condition.vds:g} V from {vds_source_label(condition.vds_source)} | "
             f"AO{condition.ao_channel} | Vtg {condition.vtg:g} V | Vbg {condition.vbg:g} V"
         )
 
@@ -863,7 +864,7 @@ class BFieldTransportTab(BaseMeasurementTab):
                     self.condition_add_preview_table.setItem(index, column, item)
             self.lbl_condition_add_preview.setText(
                 f"Preview ({len(conditions)} condition{'s' if len(conditions) != 1 else ''}): "
-                "One full B-field trajectory per row. Vds source: Keithley 2400."
+                "One full B-field trajectory per row. Vds source: Keithley."
             )
             self.lbl_condition_add_preview.setToolTip(
                 "\n".join(

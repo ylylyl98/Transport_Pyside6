@@ -18,6 +18,7 @@ from app.ui.widgets.collapsible_section import CollapsibleSection
 from app.ui.widgets.expandable_line_edit import ExpandableLineEdit
 from app.ui.widgets.plot_widget import preserve_plot_view
 from app.ui.widgets.safe_combo import SafeComboBox
+from app.vds_source import combo_value, populate_vds_source_combo, select_combo_value
 from app.ui.widgets.safe_spinbox import SafeDoubleSpinBox, SafeSpinBox
 from app.ui.widgets.status_panel import SectionHeader, StatusPanel
 from app.workers.photocurrent import PhotocurrentWorker
@@ -177,7 +178,7 @@ class PhotocurrentTab(BaseMeasurementTab):
         style_form_layout(form_output)
         self.ed_base = ExpandableLineEdit(self.p.base_name, title="Edit filename stem")
         self.cbo_source = SafeComboBox()
-        self.cbo_source.addItems(["None", "Keithley 2400"])
+        populate_vds_source_combo(self.cbo_source, ["None", "Keithley 2400"])
         lbl_source = QtWidgets.QLabel("Vds Source:")
         form_vds.addRow(lbl_source, self.cbo_source)
         self.cbo_y = SafeComboBox()
@@ -438,7 +439,7 @@ class PhotocurrentTab(BaseMeasurementTab):
         return sources
 
     def _vds_is_available(self) -> bool:
-        return self.cbo_source.currentText() in self._vds_sources()
+        return combo_value(self.cbo_source) in self._vds_sources()
 
     def _refresh_condition_preview(self, *_args):
         try:
@@ -629,7 +630,7 @@ class PhotocurrentTab(BaseMeasurementTab):
             self.chk_use_vds.isChecked()
             and manual_available
             and (
-                ("NI DAQ" in self.cbo_source.currentText() and self.s_daq is not None)
+                ("NI DAQ" in combo_value(self.cbo_source) and self.s_daq is not None)
                 or (self.s_g3 is not None and self.device_manager.is_voltage_source_mode("g3"))
             )
         )
@@ -659,13 +660,12 @@ class PhotocurrentTab(BaseMeasurementTab):
 
     def _update_source_items(self):
         items = self._vds_sources()
-        cur = self.cbo_source.currentText()
+        cur = combo_value(self.cbo_source)
         source_lost = bool(cur and cur != "None" and cur not in items)
         self.cbo_source.blockSignals(True)
-        self.cbo_source.clear()
-        self.cbo_source.addItems(items or ["None"])
+        populate_vds_source_combo(self.cbo_source, items or ["None"])
         if cur in items:
-            self.cbo_source.setCurrentText(cur)
+            select_combo_value(self.cbo_source, cur)
         elif items:
             self.cbo_source.setCurrentIndex(0)
         self.cbo_source.blockSignals(False)
@@ -685,7 +685,7 @@ class PhotocurrentTab(BaseMeasurementTab):
         self._refresh_condition_preview()
 
     def _plot_vds_source_for_choices(self) -> str:
-        return self.cbo_source.currentText() if self.chk_use_vds.isChecked() else "None"
+        return combo_value(self.cbo_source) if self.chk_use_vds.isChecked() else "None"
 
     def _update_plot_axis_choices(self):
         options = plot_channel_options(self._plot_vds_source_for_choices(), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled())
@@ -721,7 +721,7 @@ class PhotocurrentTab(BaseMeasurementTab):
             required.append("g1")
         if any(abs(condition.vbg) > 1e-12 for condition in conditions):
             required.append("g2")
-        if self.chk_use_vds.isChecked() and self.cbo_source.currentText() == "Keithley 2400":
+        if self.chk_use_vds.isChecked() and combo_value(self.cbo_source) == "Keithley 2400":
             required.append("g3")
         if self.bias2_is_enabled():
             required.append("g4")
@@ -742,7 +742,7 @@ class PhotocurrentTab(BaseMeasurementTab):
             try:
                 validate_bias2(condition, [condition.vds], self.device_manager,
                                bias1_enabled=self.chk_use_vds.isChecked(),
-                               bias1_source="Keithley 2400" if self.cbo_source.currentText() == "Keithley 2400" else "NI DAQ AO")
+                               bias1_source="Keithley 2400" if combo_value(self.cbo_source) == "Keithley 2400" else "NI DAQ AO")
             except (ValueError, RuntimeError) as ex:
                 QtWidgets.QMessageBox.warning(self, "Bias2", f"Condition {index}: {ex}")
                 return False
@@ -757,10 +757,10 @@ class PhotocurrentTab(BaseMeasurementTab):
         if missing:
             QtWidgets.QMessageBox.warning(self, "Missing Device", f"Connect required devices first: {', '.join(missing).upper()}")
             return False
-        if self.chk_use_vds.isChecked() and self.cbo_source.currentText() == "None":
+        if self.chk_use_vds.isChecked() and combo_value(self.cbo_source) == "None":
             QtWidgets.QMessageBox.warning(self, "Vds Source", "Connect a Vds source or turn off Apply Vds From Recipe before starting.")
             return False
-        if self.chk_use_vds.isChecked() and self.cbo_source.currentText() == "Keithley 2400" and not self.device_manager.is_voltage_source_mode("g3"):
+        if self.chk_use_vds.isChecked() and combo_value(self.cbo_source) == "Keithley 2400" and not self.device_manager.is_voltage_source_mode("g3"):
             QtWidgets.QMessageBox.warning(self, "Keithley Mode", "G3 must be in 2-wire voltage source mode when photocurrent uses Keithley Vds bias.")
             return False
         for gate, label in (("g1", "G1 / Vtg"), ("g2", "G2 / Vbg")):
@@ -782,7 +782,7 @@ class PhotocurrentTab(BaseMeasurementTab):
             (missing_required if "g2" in required else missing_optional).append("G2 mode")
         if (
             self.chk_use_vds.isChecked()
-            and self.cbo_source.currentText() == "Keithley 2400"
+            and combo_value(self.cbo_source) == "Keithley 2400"
             and self.device_manager.is_connected("g3")
             and not self.device_manager.is_voltage_source_mode("g3")
         ):
@@ -818,14 +818,14 @@ class PhotocurrentTab(BaseMeasurementTab):
             enabled
             and manual_available
             and (
-                ("NI DAQ" in self.cbo_source.currentText() and self.s_daq is not None)
+                ("NI DAQ" in combo_value(self.cbo_source) and self.s_daq is not None)
                 or (self.s_g3 is not None and self.device_manager.is_voltage_source_mode("g3"))
             )
         )
         self._refresh_condition_preview()
 
     def on_set_vds(self):
-        src = self.cbo_source.currentText()
+        src = combo_value(self.cbo_source)
         val = self.sp_vds.value()
         if src == "Keithley 2400" and self.s_g3:
             if self.device_manager.ramp_gate("g3", val):
@@ -845,7 +845,7 @@ class PhotocurrentTab(BaseMeasurementTab):
         self.p.output_metadata_path = self._planned_output.metadata_path if self._planned_output else ""
         self.p.output_log_path = self._planned_output.log_path if self._planned_output else ""
         self.p.use_vds = self.chk_use_vds.isChecked()
-        src = self.cbo_source.currentText()
+        src = combo_value(self.cbo_source)
         if "NI DAQ" in src:
             self.p.vds_source = "NI DAQ AO"
             self.p.ao_channel = int(src.split()[-1].replace("ao", ""))

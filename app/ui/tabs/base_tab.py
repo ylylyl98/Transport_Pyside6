@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt
 from app.run_output import output_blocking_reason
 from app.experiment_metadata import capture_run_signal_chain
 from app.settings import get_app_settings
+from app.vds_source import combo_value, is_value_combo, select_combo_value
 from app.ui.widgets.plot_widget import PlotWidget
 from app.ui.widgets.run_panel import RunPanel
 
@@ -448,7 +449,7 @@ class BaseMeasurementTab(QtWidgets.QWidget):
         if isinstance(widget, QtWidgets.QLineEdit):
             return widget.text()
         if isinstance(widget, QtWidgets.QComboBox):
-            return widget.currentText()
+            return combo_value(widget)
         if isinstance(widget, QtWidgets.QDoubleSpinBox):
             return float(widget.value())
         if isinstance(widget, QtWidgets.QSpinBox):
@@ -461,6 +462,9 @@ class BaseMeasurementTab(QtWidgets.QWidget):
         if isinstance(widget, QtWidgets.QLineEdit):
             widget.setText(str(value))
         elif isinstance(widget, QtWidgets.QComboBox):
+            if is_value_combo(widget):
+                select_combo_value(widget, value)
+                return
             index = widget.findText(str(value))
             if index >= 0:
                 widget.setCurrentIndex(index)

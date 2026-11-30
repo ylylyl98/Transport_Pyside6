@@ -457,11 +457,11 @@ class BFieldTransportUiTests(unittest.TestCase):
         self.app.processEvents()
 
     def test_compact_source_and_selected_details_keep_full_information_visible(self):
-        self.assertEqual(self.tab.condition_table.item(0, 5).text(), "K2400")
+        self.assertEqual(self.tab.condition_table.item(0, 5).text(), "Keithley")
         self.tab.condition_table.selectRow(0)
         details = self.tab.lbl_condition_details.text()
         self.assertIn("Con1", details)
-        self.assertIn("Keithley 2400", details)
+        self.assertIn("from Keithley |", details)
         self.assertIn("Doping 0", details)
         self.assertIn("E-field 0", details)
         self.assertIn("Vtg 0 V", details)

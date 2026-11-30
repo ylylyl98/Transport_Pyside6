@@ -164,7 +164,7 @@ class ConnDock(QtWidgets.QWidget):
             voltage.setSuffix(" V")
             voltage.setValue(max_voltage)
             voltage.setToolTip(
-                "Maximum Keithley source-voltage range. Type 0.001 to 200 V or use the arrow buttons, then click Apply."
+                "Maximum Keithley source-voltage range. Type 0.001 to 200 V (at most 110 V on a Keithley 236) or use the arrow buttons, then click Apply."
             )
             current = ScientificDoubleSpinBox()
             current.setDecimals(12)
@@ -477,7 +477,7 @@ class ConnDock(QtWidgets.QWidget):
         apply_tooltip("Address used for the top-gate instrument session.", lbl_g1, self.cbo_g1)
         apply_tooltip("Address used for the back-gate instrument session.", lbl_g2, self.cbo_g2)
         apply_tooltip("Address used when a tab drives Vds from a Keithley source.", lbl_g3, self.cbo_g3)
-        apply_tooltip("Choose whether this Keithley should be configured as a 2-wire voltage source or a 4-wire ohms meter after connection.", self.cbo_g1_mode, self.cbo_g2_mode, self.cbo_g3_mode)
+        apply_tooltip("Choose whether this Keithley should be configured as a 2-wire voltage source or a 4-wire ohms meter after connection. A Keithley 236 supports only the 2-wire voltage source.", self.cbo_g1_mode, self.cbo_g2_mode, self.cbo_g3_mode)
         for voltage, current in self._protection_controls.values():
             apply_tooltip("Maximum absolute voltage the app may program on this Keithley.", voltage)
             apply_tooltip("Hardware current compliance used while this Keithley sources voltage.", current)
@@ -1141,7 +1141,13 @@ class ConnDock(QtWidgets.QWidget):
     def _on_manual_control_finished(self, name: str, success: bool, message: str, result: dict):
         self.lbl_manual_hint.setText(message)
         self.lbl_manual_hint.setToolTip(message)
-        self.lbl_manual_hint.setProperty("role", "hint" if success and "unavailable" not in message.lower() else "warning-hint")
+        # A step below the source resolution succeeds without moving the output;
+        # show it as a warning and do not flash the button as a completed change.
+        no_change = "setpoint unchanged" in message.lower()
+        self.lbl_manual_hint.setProperty(
+            "role",
+            "hint" if success and not no_change and "unavailable" not in message.lower() else "warning-hint",
+        )
         self.lbl_manual_hint.style().unpolish(self.lbl_manual_hint)
         self.lbl_manual_hint.style().polish(self.lbl_manual_hint)
         if name in self._manual_gate_controls:
@@ -1155,7 +1161,7 @@ class ConnDock(QtWidgets.QWidget):
                 if not success or not self._manual_gate_dirty[name] or matches_confirmation:
                     self._manual_gate_dirty[name] = False
                     self._sync_gate_target_from_readback(name, result, force=True)
-            if not success:
+            if not success or no_change:
                 return
             target = float(result.get("target", spinbox.value()))
             if abs(target) < 1e-9:
@@ -1228,6 +1234,9 @@ class ConnDock(QtWidgets.QWidget):
             if tripped is True
             else f"Limit: OK ({compliance_value})"
             if tripped is False
+            # Trip state unavailable (e.g. Keithley 236): still show the limit.
+            else f"Limit: {compliance_value}"
+            if readback.get("current_compliance_a") is not None
             else "Limit: --"
         )
         labels["compliance"].setProperty("role", "warning-hint" if tripped is True else "hint")

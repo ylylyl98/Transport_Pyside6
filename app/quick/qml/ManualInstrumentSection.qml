@@ -81,7 +81,7 @@ ColumnLayout {
             Label { visible: gate.device.connected; text: gate.device.mode === "ohm_4w" ? "4-wire Ohms" : gate.device.protectionApplied ? "Source protection verified" : "Source protection unverified"; color: gate.device.protectionApplied ? Theme.muted : Theme.warning; wrapMode: Text.Wrap; Layout.fillWidth: true }
             Label {
                 visible: gate.device.connected && gate.device.mode !== "ohm_4w"
-                text: "Limit " + NumberFormat.quantity(gate.device.maxVoltage, "V") + " / " + NumberFormat.quantity(gate.device.currentCompliance, "A") + " · compliance " + (!gate.device.connected || gate.device.complianceTripped === null ? "unknown" : gate.device.complianceTripped ? "TRIPPED" : "clear")
+                text: "Limit " + NumberFormat.quantity(gate.device.maxVoltage, "V") + " / " + NumberFormat.quantity(gate.device.currentCompliance, "A") + " · compliance " + (!gate.device.connected || gate.device.complianceTripped == null ? "unknown" : gate.device.complianceTripped ? "TRIPPED" : "clear")
                 color: gate.device.complianceTripped ? Theme.danger : Theme.muted; wrapMode: Text.Wrap; Layout.fillWidth: true
             }
             Flow {

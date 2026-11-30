@@ -35,6 +35,7 @@ from app.ui.widgets.plot_widget import PlotWidget, preserve_plot_view
 from app.ui.widgets.collapsible_section import CollapsibleSection
 from app.ui.widgets.expandable_line_edit import ExpandableLineEdit
 from app.ui.widgets.safe_combo import SafeComboBox
+from app.vds_source import combo_value, populate_vds_source_combo, select_combo_value
 from app.ui.widgets.safe_spinbox import SafeDoubleSpinBox, SafeSpinBox, TrimmedDoubleSpinBox
 from app.ui.widgets.status_panel import SectionHeader, StatusPanel
 from app.utils import _frange_inc, safe_ramp
@@ -128,7 +129,7 @@ class CoSweepTab(BaseMeasurementTab):
         self.cbo_slow.addItems(["None", "Vtg", "Vbg", "Vds"])
         self.cbo_slow.setCurrentText("Vbg")
         self.cbo_source = SafeComboBox()
-        self.cbo_source.addItems(["Keithley 2400"])
+        populate_vds_source_combo(self.cbo_source, ["Keithley 2400"])
         self.sp_ratio = SafeDoubleSpinBox()
         self.sp_ratio.setDecimals(4)
         self.sp_ratio.setRange(-1e4, 1e4)
@@ -374,7 +375,7 @@ class CoSweepTab(BaseMeasurementTab):
         apply_tooltip("Raw voltages preserves the original Vtg/Vbg/Vds grid. Doping/E-field drives both gates together; select Vds as an axis to sweep bias while holding the unused gate coordinate fixed.", lbl_coordinates, self.cbo_coordinates)
         apply_tooltip("Axis that moves for every point in the inner loop.", lbl_fast, self.cbo_fast)
         apply_tooltip("Axis that steps between fast-axis passes. Choose 1D sweep to hold all other axes fixed.", lbl_slow, self.cbo_slow)
-        apply_tooltip("Choose Keithley G3 (2400 or 2401) or an NI AO channel as the Vds source.", lbl_source, self.cbo_source)
+        apply_tooltip("Choose Keithley G3 or an NI AO channel as the Vds source.", lbl_source, self.cbo_source)
         apply_tooltip("First value used for a swept axis, or the fixed value when the axis is not swept.", self.sp_vtg_start, self.sp_vbg_start, self.sp_vds_start)
         apply_tooltip("Last value included when this axis is part of the sweep.", self.sp_vtg_stop, self.sp_vbg_stop, self.sp_vds_stop)
         apply_tooltip("Point spacing for the selected sweep axis.", self.sp_vtg_step, self.sp_vbg_step, self.sp_vds_step)
@@ -614,12 +615,12 @@ class CoSweepTab(BaseMeasurementTab):
         self.btn_set_vds.setEnabled(
             manual_available
             and (
-                ("NI DAQ" in self.cbo_source.currentText() and self.s_daq is not None)
+                ("NI DAQ" in combo_value(self.cbo_source) and self.s_daq is not None)
                 or (self.s_g3 is not None and self.device_manager.is_voltage_source_mode("g3"))
             )
         )
         source_ready = (
-            self.cbo_source.currentText() != "Keithley 2400"
+            combo_value(self.cbo_source) != "Keithley 2400"
             or (self.s_g3 is not None and self.device_manager.is_voltage_source_mode("g3"))
         )
         self.run_panel.set_start_available(
@@ -638,17 +639,16 @@ class CoSweepTab(BaseMeasurementTab):
 
     def _update_source_items(self):
         items = ["None", "Keithley 2400"] + [f"NI DAQ {a}" for a in self.get_ao_items()]
-        cur = self.cbo_source.currentText()
+        cur = combo_value(self.cbo_source)
         self.cbo_source.blockSignals(True)
-        self.cbo_source.clear()
-        self.cbo_source.addItems(items)
+        populate_vds_source_combo(self.cbo_source, items)
         if cur in items:
-            self.cbo_source.setCurrentText(cur)
+            select_combo_value(self.cbo_source, cur)
         self.cbo_source.blockSignals(False)
         self._update_plot_axis_choices()
 
     def _update_plot_axis_choices(self):
-        options = plot_channel_options(self.cbo_source.currentText(), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled())
+        options = plot_channel_options(combo_value(self.cbo_source), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled())
         current = self.cbo_y.currentText()
         if current not in options:
             current = options[0] if options else "Ids_DC"
@@ -658,7 +658,7 @@ class CoSweepTab(BaseMeasurementTab):
         self.cbo_y.setCurrentText(current)
         self.cbo_y.blockSignals(False)
         self.plot.set_y_axis_options(options, current)
-        self.plot.set_compare_channels(compare_channel_options(self.cbo_source.currentText(), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled()), grid=getattr(self.device_manager.connections, "drag_drive_enabled", False))
+        self.plot.set_compare_channels(compare_channel_options(combo_value(self.cbo_source), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled()), grid=getattr(self.device_manager.connections, "drag_drive_enabled", False))
         self.set_plot_axis_source(current)
 
     def _on_device_status_changed(self, name: str, _state: str, _detail: str):
@@ -681,7 +681,7 @@ class CoSweepTab(BaseMeasurementTab):
             required.append("g1")
         if "Vbg" in swept_axes or abs(self.sp_vbg_start.value()) > 1e-12:
             required.append("g2")
-        if self.cbo_source.currentText() == "Keithley 2400":
+        if combo_value(self.cbo_source) == "Keithley 2400":
             required.append("g3")
         if self.bias2_is_enabled():
             required.append("g4")
@@ -698,7 +698,7 @@ class CoSweepTab(BaseMeasurementTab):
                 label = "G1 / Vtg" if gate == "g1" else "G2 / Vbg"
                 QtWidgets.QMessageBox.warning(self, "Gate Mode", f"{label} must be in 2-wire voltage source mode for this sweep.")
                 return False
-        if self.cbo_source.currentText() == "Keithley 2400" and not self.device_manager.is_voltage_source_mode("g3"):
+        if combo_value(self.cbo_source) == "Keithley 2400" and not self.device_manager.is_voltage_source_mode("g3"):
             QtWidgets.QMessageBox.warning(self, "Keithley Mode", "G3 must be in 2-wire voltage source mode for a Keithley-driven sweep.")
             return False
         return True
@@ -757,7 +757,7 @@ class CoSweepTab(BaseMeasurementTab):
             (missing_required if "g1" in required else missing_optional).append("G1 mode")
         if self.device_manager.is_connected("g2") and not self.device_manager.is_voltage_source_mode("g2"):
             (missing_required if "g2" in required else missing_optional).append("G2 mode")
-        if self.cbo_source.currentText() == "Keithley 2400" and self.device_manager.is_connected("g3") and not self.device_manager.is_voltage_source_mode("g3"):
+        if combo_value(self.cbo_source) == "Keithley 2400" and self.device_manager.is_connected("g3") and not self.device_manager.is_voltage_source_mode("g3"):
             missing_required.append("G3 mode")
         if self.device_manager.is_busy():
             text = "Hardware is busy with a readback, connection, or control operation."
@@ -1000,7 +1000,7 @@ class CoSweepTab(BaseMeasurementTab):
             vbg_start=self.sp_vbg_start.value(),
             vbg_stop=self.sp_vbg_stop.value() if "Vbg" in self._swept_axes() else self.sp_vbg_start.value(),
             vbg_step=abs(self.sp_vbg_step.value()),
-            vds_source=self.cbo_source.currentText(),
+            vds_source=combo_value(self.cbo_source),
             vg_ramp=GATE_BIAS_RAMP_STEP_V,
             vds_ramp=self.p.vds_ramp,
             delay=self.sp_delay.value(),
@@ -1216,7 +1216,7 @@ class CoSweepTab(BaseMeasurementTab):
             val, gate_name = self.sp_vbg_start.value(), "g2"
         else:
             val = self.sp_vds_start.value()
-            gate_name = "g3" if "NI DAQ" not in self.cbo_source.currentText() else None
+            gate_name = "g3" if "NI DAQ" not in combo_value(self.cbo_source) else None
         if gate_name is not None:
             if self.device_manager.ramp_gate(gate_name, val):
                 self.log.appendPlainText(f"Ramping {name} -> {val} V.")
@@ -1226,7 +1226,7 @@ class CoSweepTab(BaseMeasurementTab):
         if sess:
             try:
                 self.log.appendPlainText(f"Ramping {name} -> {val} ({SAFE_RAMP_STEP_V:g} V/step)")
-                idx = int(self.cbo_source.currentText().split()[-1].replace("ao", ""))
+                idx = int(combo_value(self.cbo_source).split()[-1].replace("ao", ""))
                 sess.ramp_voltage(idx, val, SAFE_RAMP_STEP_V, SAFE_RAMP_STEP_T)
                 self.log.appendPlainText(f"Set {name} -> {val} ({SAFE_RAMP_STEP_V:g} V/step)")
                 flash_button_success(button)
@@ -1243,7 +1243,7 @@ class CoSweepTab(BaseMeasurementTab):
         self.p.output_csv_path = self._planned_output.csv_path if self._planned_output else ""
         self.p.output_metadata_path = self._planned_output.metadata_path if self._planned_output else ""
         self.p.output_log_path = self._planned_output.log_path if self._planned_output else ""
-        src = self.cbo_source.currentText()
+        src = combo_value(self.cbo_source)
         if "NI DAQ" in src:
             self.p.vds_source = "NI DAQ AO"
             self.p.ao_channel = int(src.split()[-1].replace("ao", ""))
@@ -1495,7 +1495,7 @@ class CoSweepTab(BaseMeasurementTab):
         self._redraw_plot()
 
     def set_plot_axis_source(self, source: str):
-        if source not in plot_channel_options(self.cbo_source.currentText(), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled()):
+        if source not in plot_channel_options(combo_value(self.cbo_source), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled()):
             source = "Ids_DC"
         if self.cbo_y.currentText() != source:
             self.cbo_y.blockSignals(True)

@@ -7,7 +7,10 @@ from decimal import Decimal, ROUND_HALF_UP
 # Tektronix Models 2400/2401 specifications, source resolution (not accuracy).
 # https://www.tek.com/en/documents/specification/models-2400-2401-2400-lv-and-2400-c-sourcemeter-specifications
 RANGES = ((.2, .000005), (2., .00005), (20., .0005), (200., .005))
-MODEL_RANGES = {"2400": RANGES, "2401": RANGES[:-1]}
+# Keithley 236/237/238 (DDC): +/-1.1 V, 11 V and 110 V source ranges, 100 uV / 1 mV / 10 mV steps.
+RANGES_236 = ((1.1, .0001), (11., .001), (110., .01))
+MODEL_RANGES = {"2400": RANGES, "2401": RANGES[:-1],
+                "236": RANGES_236, "237": RANGES_236, "238": RANGES_236}
 
 
 @dataclass(frozen=True)
@@ -29,7 +32,7 @@ def source_resolution_status(session):
     if model not in MODEL_RANGES:
         return SourceResolution(None,
             f"source resolution unconfirmed: unsupported identity {identity!r}; "
-            f"cached range {range_text}. Supported models: Keithley 2400 and 2401.")
+            f"cached range {range_text}. Supported models: Keithley 2400, 2401, 236, 237 and 238.")
     if value is None:
         error = getattr(session, "cached_source_voltage_range_error", "")
         detail = f" Last range read failed: {error}." if error else ""
@@ -106,7 +109,10 @@ def validate_source_targets(session, targets, label, ramp_step=None, refresh=Fal
     if ramp_step is not None:
         step = float(ramp_step)
         if not math.isfinite(step) or step <= 0 or step + quantum * 1e-9 < quantum:
-            raise ValueError(f"{label}: ramp step must be finite and at least {quantum:g} V source resolution.")
+            raise ValueError(
+                f"{label}: ramp step must be finite and at least {quantum:g} V source resolution. "
+                "A lower maximum source voltage selects a finer range."
+            )
     for target in targets:
         value = float(target)
         ticks = value / quantum

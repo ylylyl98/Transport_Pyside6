@@ -320,7 +320,7 @@ class CoSweepDerivedTests(unittest.TestCase):
                               (tab.sp_efield_start, 0), (tab.sp_delay, 0.4),
                               (tab.sp_nsamp, 1), (tab.sp_ratio, 1)):
             widget.setValue(value)
-        tab.cbo_source.setCurrentText("Keithley 2400")
+        tab.cbo_source.setCurrentIndex(tab.cbo_source.findData("Keithley 2400"))
         # Calibration is selected without reading the old experiment files.
         with patch("builtins.open", side_effect=AssertionError("ETA must not read files")):
             tab._update_sweep_summary()

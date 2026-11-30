@@ -19,6 +19,7 @@ from app.ui.widgets.collapsible_section import CollapsibleSection
 from app.ui.widgets.expandable_line_edit import ExpandableLineEdit
 from app.ui.widgets.plot_widget import preserve_plot_view
 from app.ui.widgets.safe_combo import SafeComboBox
+from app.vds_source import combo_value, populate_vds_source_combo, select_combo_value
 from app.ui.widgets.safe_spinbox import SafeDoubleSpinBox, SafeSpinBox
 from app.ui.widgets.status_panel import SectionHeader, StatusPanel
 from app.utils import _safe
@@ -123,7 +124,7 @@ class DualGateTab(BaseMeasurementTab):
         form_gate.addRow(lbl_vtg, self._make_set_row(self.sp_vtg, self.btn_set_vtg))
         form_gate.addRow(lbl_vbg, self._make_set_row(self.sp_vbg, self.btn_set_vbg))
         self.cbo_source = SafeComboBox()
-        self.cbo_source.addItems(["Keithley 2400"])
+        populate_vds_source_combo(self.cbo_source, ["Keithley 2400"])
         lbl_source = QtWidgets.QLabel("Vds Source:")
         form_gate.addRow(lbl_source, self.cbo_source)
         ctl_layout.addWidget(grp_gate)
@@ -313,7 +314,7 @@ class DualGateTab(BaseMeasurementTab):
         self.btn_set_vtg.setEnabled(manual_available and self.s_g1 is not None and self.device_manager.is_voltage_source_mode("g1"))
         self.btn_set_vbg.setEnabled(manual_available and self.s_g2 is not None and self.device_manager.is_voltage_source_mode("g2"))
         source_ready = (
-            self.cbo_source.currentText() != "Keithley 2400"
+            combo_value(self.cbo_source) != "Keithley 2400"
             or (self.s_g3 is not None and self.device_manager.is_voltage_source_mode("g3"))
         )
         self.run_panel.set_start_available(
@@ -332,17 +333,16 @@ class DualGateTab(BaseMeasurementTab):
 
     def _update_source_items(self):
         items = ["Keithley 2400"] + [f"NI DAQ {a}" for a in self.get_ao_items_if_available()]
-        cur = self.cbo_source.currentText()
+        cur = combo_value(self.cbo_source)
         self.cbo_source.blockSignals(True)
-        self.cbo_source.clear()
-        self.cbo_source.addItems(items)
+        populate_vds_source_combo(self.cbo_source, items)
         if cur in items:
-            self.cbo_source.setCurrentText(cur)
+            select_combo_value(self.cbo_source, cur)
         self.cbo_source.blockSignals(False)
         self._update_plot_axis_choices()
 
     def _update_plot_axis_choices(self):
-        options = plot_channel_options(self.cbo_source.currentText(), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled())
+        options = plot_channel_options(combo_value(self.cbo_source), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled())
         current = self.cbo_y.currentText()
         if current not in options:
             current = options[0] if options else "Ids_DC"
@@ -352,7 +352,7 @@ class DualGateTab(BaseMeasurementTab):
         self.cbo_y.setCurrentText(current)
         self.cbo_y.blockSignals(False)
         self.plot.set_y_axis_options(options, current)
-        self.plot.set_compare_channels(compare_channel_options(self.cbo_source.currentText(), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled()), grid=getattr(self.device_manager.connections, "drag_drive_enabled", False))
+        self.plot.set_compare_channels(compare_channel_options(combo_value(self.cbo_source), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled()), grid=getattr(self.device_manager.connections, "drag_drive_enabled", False))
         self.set_plot_axis_source(current)
 
     def _on_device_status_changed(self, name: str, _state: str, _detail: str):
@@ -371,7 +371,7 @@ class DualGateTab(BaseMeasurementTab):
             required.append("g1")
         if abs(self.sp_vbg.value()) > 1e-12:
             required.append("g2")
-        if self.cbo_source.currentText() == "Keithley 2400":
+        if combo_value(self.cbo_source) == "Keithley 2400":
             required.append("g3")
         if self.bias2_is_enabled():
             required.append("g4")
@@ -383,7 +383,7 @@ class DualGateTab(BaseMeasurementTab):
         if missing:
             QtWidgets.QMessageBox.warning(self, "Missing Device", f"Connect required devices first: {', '.join(missing).upper()}")
             return False
-        if self.cbo_source.currentText() == "Keithley 2400" and not self.device_manager.is_voltage_source_mode("g3"):
+        if combo_value(self.cbo_source) == "Keithley 2400" and not self.device_manager.is_voltage_source_mode("g3"):
             QtWidgets.QMessageBox.warning(self, "Keithley Mode", "G3 must be in 2-wire voltage source mode for a Keithley-driven Vds sweep.")
             return False
         for gate, label in (("g1", "G1 / Vtg"), ("g2", "G2 / Vbg")):
@@ -401,7 +401,7 @@ class DualGateTab(BaseMeasurementTab):
             (missing_required if "g1" in required else missing_optional).append("G1 mode")
         if self.device_manager.is_connected("g2") and not self.device_manager.is_voltage_source_mode("g2"):
             (missing_required if "g2" in required else missing_optional).append("G2 mode")
-        if self.cbo_source.currentText() == "Keithley 2400" and self.device_manager.is_connected("g3") and not self.device_manager.is_voltage_source_mode("g3"):
+        if combo_value(self.cbo_source) == "Keithley 2400" and self.device_manager.is_connected("g3") and not self.device_manager.is_voltage_source_mode("g3"):
             missing_required.append("G3 mode")
         if self.device_manager.is_busy():
             text = "Hardware is busy with another connection or disconnect operation from Devices."
@@ -440,7 +440,7 @@ class DualGateTab(BaseMeasurementTab):
         self.p.output_csv_path = self._planned_output.csv_path if self._planned_output else ""
         self.p.output_metadata_path = self._planned_output.metadata_path if self._planned_output else ""
         self.p.output_log_path = self._planned_output.log_path if self._planned_output else ""
-        src_text = self.cbo_source.currentText()
+        src_text = combo_value(self.cbo_source)
         if src_text.startswith("NI DAQ "):
             self.p.vds_source = "NI DAQ AO"
             try:
@@ -555,7 +555,7 @@ class DualGateTab(BaseMeasurementTab):
         self._redraw_plot()
 
     def set_plot_axis_source(self, source: str):
-        if source not in plot_channel_options(self.cbo_source.currentText(), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled()):
+        if source not in plot_channel_options(combo_value(self.cbo_source), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled()):
             source = "Ids_DC"
         if self.cbo_y.currentText() != source:
             self.cbo_y.blockSignals(True)

@@ -13,6 +13,7 @@ from app.gate_scan_summary import format_gate_scan_condition
 from app.models import GateScanCondition
 from app.models import BFIELD_RATE_DISPLAY_SCALE
 from app.settings import get_app_settings
+from app.vds_source import is_value_combo, select_combo_value
 from app.engine.bfield_transport_sweep import rate_a_per_s_to_t_per_min
 from app.ui.tabs.gate_scan_tab import GateScanTab
 from app.ui.widgets.collapsible_section import CollapsibleSection
@@ -575,7 +576,10 @@ class BFieldGateScanTab(GateScanTab):
             if isinstance(widget, QtWidgets.QAbstractButton):
                 widget.setChecked(bool(value))
             elif isinstance(widget, QtWidgets.QComboBox):
-                widget.setCurrentText(str(value))
+                if is_value_combo(widget):
+                    select_combo_value(widget, value)
+                else:
+                    widget.setCurrentText(str(value))
             elif isinstance(widget, QtWidgets.QLineEdit):
                 widget.setText(str(value))
             else:

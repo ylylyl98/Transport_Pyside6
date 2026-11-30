@@ -23,7 +23,9 @@ MODES = [("vds_sweep", "Vds Sweep", DualGateParams),
 
 CHOICES = {
     "bias2_mode": ["Disabled", "Fixed", "Follow"],
-    "vds_source": ["Keithley 2400", "NI DAQ AO", "None"],
+    # Stored value stays "Keithley 2400" for recipe/settings/file compatibility;
+    # only the label shown to the user is model-neutral.
+    "vds_source": [dict(value="Keithley 2400", label="Keithley"), "NI DAQ AO", "None"],
     "plot_choice": ["Ids_DC", "Ids_X", "Ids_Y", "Ids_Keithley", "Ibias2_Keithley", "I_drag_X", "I_drag_Y", "I_drag_R", "I_drive_X", "I_drive_Y", "I_drive_R"],
     "plot_x_axis": ["Follow Sweep", "Step Index", "Vtg", "Vbg", "Vds", "Doping", "E-field"],
     "ratio_target": ["Vbg", "Vtg"], "derived_ratio_target": ["Vbg", "Vtg"],

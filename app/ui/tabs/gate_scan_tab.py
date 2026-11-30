@@ -35,6 +35,7 @@ from app.ui.widgets.collapsible_section import CollapsibleSection
 from app.ui.widgets.expandable_line_edit import ExpandableLineEdit
 from app.ui.widgets.plot_widget import preserve_plot_view
 from app.ui.widgets.safe_combo import SafeComboBox
+from app.vds_source import combo_value, populate_vds_source_combo, select_combo_value
 from app.ui.widgets.safe_spinbox import SafeDoubleSpinBox, SafeSpinBox
 from app.ui.widgets.status_panel import SectionHeader, StatusPanel
 from app.workers.line_sweep import LineSweepWorker
@@ -151,7 +152,7 @@ class GateScanTab(BaseMeasurementTab):
         source_group = QtWidgets.QWidget()
         source_form = QtWidgets.QFormLayout(source_group)
         self.cbo_source = SafeComboBox()
-        self.cbo_source.addItems(["Keithley 2400"])
+        populate_vds_source_combo(self.cbo_source, ["Keithley 2400"])
         lbl_source = QtWidgets.QLabel("Vds Source:")
         source_form.addRow(lbl_source, self.cbo_source)
         ctl_layout.addWidget(source_group)
@@ -638,9 +639,9 @@ class GateScanTab(BaseMeasurementTab):
     def _output_summary_parts(self) -> list[str]:
         params = LineSweepParams(
             mode="Raw" if self.rad_mode_raw.isChecked() else "Derived",
-            vds_source=self.cbo_source.currentText(),
-            ao_channel=(int(self.cbo_source.currentText().split()[-1].replace("ao", ""))
-                        if self.cbo_source.currentText().startswith("NI DAQ ") else 0),
+            vds_source=combo_value(self.cbo_source),
+            ao_channel=(int(combo_value(self.cbo_source).split()[-1].replace("ao", ""))
+                        if combo_value(self.cbo_source).startswith("NI DAQ ") else 0),
             sweep_both_ways=self.chk_sweep_bidirectional.isChecked(),
             derived_axis="Doping" if self.rad_sweep_doping.isChecked() else "E-field",
             derived_start=self.sp_derived_start.value(), derived_stop=self.sp_derived_stop.value(),
@@ -767,17 +768,16 @@ class GateScanTab(BaseMeasurementTab):
 
     def _update_source_items(self):
         items = ["None", "Keithley 2400"] + [f"NI DAQ {a}" for a in self.get_ao_items()]
-        current = self.cbo_source.currentText()
+        current = combo_value(self.cbo_source)
         self.cbo_source.blockSignals(True)
-        self.cbo_source.clear()
-        self.cbo_source.addItems(items)
+        populate_vds_source_combo(self.cbo_source, items)
         if current in items:
-            self.cbo_source.setCurrentText(current)
+            select_combo_value(self.cbo_source, current)
         self.cbo_source.blockSignals(False)
         self._update_plot_axis_choices()
 
     def _update_plot_axis_choices(self):
-        options = plot_channel_options(self.cbo_source.currentText(), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled())
+        options = plot_channel_options(combo_value(self.cbo_source), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled())
         current = self.cbo_y.currentText()
         if current not in options:
             current = options[0] if options else "Ids_DC"
@@ -787,7 +787,7 @@ class GateScanTab(BaseMeasurementTab):
         self.cbo_y.setCurrentText(current)
         self.cbo_y.blockSignals(False)
         self.plot.set_y_axis_options(options, current)
-        self.plot.set_compare_channels(compare_channel_options(self.cbo_source.currentText(), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled()), grid=getattr(self.device_manager.connections, "drag_drive_enabled", False))
+        self.plot.set_compare_channels(compare_channel_options(combo_value(self.cbo_source), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled()), grid=getattr(self.device_manager.connections, "drag_drive_enabled", False))
         self.set_plot_axis_source(current)
 
     def _on_device_status_changed(self, name: str, _state: str, _detail: str):
@@ -813,7 +813,7 @@ class GateScanTab(BaseMeasurementTab):
 
     def _required_devices(self) -> list[str]:
         required = ["daq", "g1", "g2"]
-        if self.cbo_source.currentText() == "Keithley 2400":
+        if combo_value(self.cbo_source) == "Keithley 2400":
             required.append("g3")
         if self.bias2_is_enabled():
             required.append("g4")
@@ -826,7 +826,7 @@ class GateScanTab(BaseMeasurementTab):
         if self.device_manager.is_connected("g2") and not self.device_manager.is_voltage_source_mode("g2"):
             required_modes.append("G2 mode")
         if (
-            self.cbo_source.currentText() == "Keithley 2400"
+            combo_value(self.cbo_source) == "Keithley 2400"
             and self.device_manager.is_connected("g3")
             and not self.device_manager.is_voltage_source_mode("g3")
         ):
@@ -1133,7 +1133,7 @@ class GateScanTab(BaseMeasurementTab):
         self.p.output_metadata_path = self._planned_output.metadata_path if self._planned_output else ""
         self.p.output_log_path = self._planned_output.log_path if self._planned_output else ""
         self.p.mode = "Raw" if self.rad_mode_raw.isChecked() else "Derived"
-        src = self.cbo_source.currentText()
+        src = combo_value(self.cbo_source)
         if src.startswith("NI DAQ "):
             self.p.vds_source = "NI DAQ AO"
             self.p.ao_channel = int(src.split()[-1].replace("ao", ""))
@@ -1496,7 +1496,7 @@ class GateScanTab(BaseMeasurementTab):
         self._redraw_plot()
 
     def set_plot_axis_source(self, source: str):
-        if source not in plot_channel_options(self.cbo_source.currentText(), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled()):
+        if source not in plot_channel_options(combo_value(self.cbo_source), signal_chain_metadata(self.get_signal_chain()), bias2=self.bias2_is_enabled()):
             source = "Ids_DC"
         if self.cbo_y.currentText() != source:
             self.cbo_y.blockSignals(True)

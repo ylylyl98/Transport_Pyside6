@@ -1,16 +1,17 @@
 from .instrument import Instrument, PyvisaInstrument, InstrumentError, next_value
 from .DaqCard import DaqCard
 from .Keithley import Keithley2400CurrMode, Keithley2400OhmMode, Keithley2400VoltMode
+from .Keithley236 import Keithley236VoltMode, detect_keithley_ddc_model
 from .monochromater import SP2300
 from .motionController import EP300
 from .SR830 import SR830, SR850, SRSLockin
 
 
 _SUPPORTED_NAMES = ('Keithley2400VoltMode', 'Keithley2400OhmMode',
-                    'Keithley2400CurrMode', 'SP2300', 'DaqCard', 'LightField6',
+                    'Keithley2400CurrMode', 'Keithley236VoltMode', 'SP2300', 'DaqCard', 'LightField6',
                     'EP300', 'SR830', 'SR850', 'SRSLockin')
 __all__ = ['Instrument', 'PyvisaInstrument', 'InstrumentError', 'next_value',
-           *_SUPPORTED_NAMES, 'supported_instruments']
+           'detect_keithley_ddc_model', *_SUPPORTED_NAMES, 'supported_instruments']
 
 
 def __getattr__(name):

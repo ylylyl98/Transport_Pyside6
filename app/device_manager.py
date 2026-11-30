@@ -10,7 +10,10 @@ from PySide6 import QtCore
 from app.keithley_modes import KEITHLEY_MODE_LABELS, KEITHLEY_MODE_OHM_4W, KEITHLEY_MODE_VOLTAGE_2W, keithley_mode_label
 from app.models import Connections
 from app.utils import _safe
-from instruments import DaqCard, Keithley2400OhmMode, Keithley2400VoltMode, SP2300, SRSLockin
+from instruments import (
+    DaqCard, Keithley236VoltMode, Keithley2400OhmMode, Keithley2400VoltMode, SP2300, SRSLockin,
+    detect_keithley_ddc_model,
+)
 
 
 def _read_keithley_protection(session: object) -> dict[str, object]:
@@ -473,7 +476,13 @@ class GateStepWorker(ManualControlWorker):
                 self._quantum = quantum
                 if not self._absolute:
                     self._validate(current + self._delta)
+                requested_step = sum(self._relative_deltas)
                 self._delta = sum(self._validate_relative_step(delta) for delta in self._relative_deltas)
+                # A step finer than the source can program (e.g. 2 mV on a
+                # 10 mV range) rounds to nothing; say so instead of "confirmed".
+                step_below_resolution = (
+                    not self._absolute and self._delta == 0 and abs(requested_step) > quantum * 1e-6
+                )
                 self._relative_deltas.clear()
                 if not self._absolute:
                     self._target = current + self._delta
@@ -523,6 +532,14 @@ class GateStepWorker(ManualControlWorker):
                 self.completed_target = target
                 self.success = True
                 self.message = f"{self.name.upper()} source setpoint confirmed at {current:g} V."
+                with self._target_lock:
+                    untouched = step_below_resolution and self._revision == 0
+                if untouched:
+                    self.message = (
+                        f"{self.name.upper()} step of {requested_step:g} V is smaller than the {quantum:g} V "
+                        f"source resolution; setpoint unchanged at {current:g} V. "
+                        "A lower maximum source voltage selects a finer range."
+                    )
                 break
         except Exception as exc:
             self.message = f"{self.name.upper()} manual adjustment failed: {exc}"
@@ -1162,7 +1179,15 @@ class DeviceManager(QtCore.QObject):
         try:
             self._safe_zero_keithley_before_close(name)
             self._close_device(name)
-            session_cls = Keithley2400OhmMode if mode == KEITHLEY_MODE_OHM_4W else Keithley2400VoltMode
+            # A 236/237/238 speaks DDC, not SCPI; probe before choosing the driver.
+            ddc_model = detect_keithley_ddc_model(address)
+            if ddc_model and mode == KEITHLEY_MODE_OHM_4W:
+                emitter.emit(name, "err", "Keithley 236 supports only 2-wire Voltage Source mode")
+                return
+            if ddc_model:
+                session_cls = Keithley236VoltMode
+            else:
+                session_cls = Keithley2400OhmMode if mode == KEITHLEY_MODE_OHM_4W else Keithley2400VoltMode
             session = session_cls(
                 name,
                 address,
@@ -1233,8 +1258,12 @@ class DeviceManager(QtCore.QObject):
         zero_detail = ""
         if start_voltage is not None and not math.isclose(float(start_voltage), 0.0, abs_tol=1e-9):
             zero_detail = f" Existing {float(start_voltage):g} V setpoint was safely ramped to 0 V before configuration."
+        # Auto-detected models (Keithley 236 family) name themselves so the
+        # operator can see which driver the slot is using.
+        model_label = getattr(session, "model_label", "")
+        model_text = f"{model_label}; " if isinstance(model_label, str) and model_label else ""
         return (
-            f"{mode_text}; +/-{max_voltage:g} V maximum; "
+            f"{model_text}{mode_text}; +/-{max_voltage:g} V maximum; "
             f"{current_compliance:.3g} A current compliance. "
             + (
                 "Requested profile is applied and verified."
