@@ -37,7 +37,7 @@ ColumnLayout {
         text: pane.measurement ? pane.measurement.resolutionSummary : ""
         visible: text.length > 0
         wrapMode: Text.Wrap
-        color: Theme.muted
+        color: pane.measurement && pane.measurement.resolutionWarning ? Theme.warning : Theme.muted
         font.pointSize: Theme.captionPointSize
         Layout.fillWidth: true
         ToolTip.visible: resolutionHover.hovered

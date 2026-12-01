@@ -450,6 +450,19 @@ class ResolutionTests(unittest.TestCase):
                 )
                 self.assertEqual(source_resolution(session), quantum, (model, source_range))
 
+    def test_sweep_step_warning_only_below_resolution(self):
+        from app.voltage_resolution import sweep_step_warning, trajectory_step_warning
+        self.assertIn("sweep step 0.002 V is smaller than the 0.01 V source resolution",
+                      sweep_step_warning("G3 / Vds", 0.002, 0.01))
+        self.assertEqual(sweep_step_warning("G3 / Vds", 0.01, 0.01), "")
+        self.assertEqual(sweep_step_warning("G3 / Vds", 0.0, 0.01), "")
+        ramp = [0.002 * index for index in range(11)]
+        self.assertIn("G1 / Vtg: sweep step 0.002 V", trajectory_step_warning("G1 / Vtg", ramp, 0.01))
+        self.assertEqual(trajectory_step_warning("G1 / Vtg", ramp, 0.001), "")
+        # A fixed source, and one short step among normal ones, do not warn.
+        self.assertEqual(trajectory_step_warning("G2 / Vbg", [0.5] * 11, 0.01), "")
+        self.assertEqual(trajectory_step_warning("G1 / Vtg", [0.0, 0.05, 0.1, 0.101, 0.15, 0.2], 0.01), "")
+
     def test_unsupported_range_is_unconfirmed(self):
         session = SimpleNamespace(
             identity="KEITHLEY INSTRUMENTS INC.,MODEL 236,,A10", cached_source_voltage_range_v=20.0

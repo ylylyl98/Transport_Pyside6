@@ -51,7 +51,9 @@ class RunWorker(QObject):
 
     def validate_source_trajectory(self, points, *, gate_ramp, vds_ramp, use_g1=True, use_g2=True, use_g3=True):
         """Verify every commanded Keithley target before any outputs begin."""
-        from app.voltage_resolution import validate_source_targets, rounded_source_target
+        from app.voltage_resolution import (
+            validate_source_targets, rounded_source_target, trajectory_step_warning,
+        )
         for name, key, label, ramp, enabled in (
             ("g1", "vtg", "G1 / Vtg", gate_ramp, use_g1),
             ("g2", "vbg", "G2 / Vbg", gate_ramp, use_g2),
@@ -59,8 +61,12 @@ class RunWorker(QObject):
         ):
             session = getattr(self, name, None)
             if enabled and session is not None:
-                validate_source_targets(session, [point[key] for point in points], label,
-                                        ramp_step=ramp, refresh=True)
+                requested_targets = [point[key] for point in points]
+                quantum = validate_source_targets(session, requested_targets, label,
+                                                  ramp_step=ramp, refresh=True)
+                step_warning = trajectory_step_warning(label, requested_targets, quantum)
+                if step_warning:
+                    self.log.emit(f"WARNING: {step_warning}")
                 manager = getattr(self, "device_manager", None)
                 limit = manager.applied_gate_voltage_limit(name) if manager is not None else None
                 changed = 0

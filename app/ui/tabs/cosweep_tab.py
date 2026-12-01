@@ -40,7 +40,7 @@ from app.ui.widgets.safe_spinbox import SafeDoubleSpinBox, SafeSpinBox, TrimmedD
 from app.ui.widgets.status_panel import SectionHeader, StatusPanel
 from app.utils import _frange_inc, safe_ramp
 from app.workers.cosweep import CoSweepWorker, build_cosweep_points, validate_cosweep_params, sequence_point_count
-from app.voltage_resolution import source_resolution_status, validate_voltage_points
+from app.voltage_resolution import source_resolution_status, trajectory_step_warning, validate_voltage_points
 from app.workers.cosweep_timing import (
     estimate_cosweep_seconds, format_cosweep_duration, historical_cosweep_match,
     estimate_cosweep_cleanup_seconds, LiveCoSweepTiming, cosweep_calibration_description,
@@ -976,6 +976,7 @@ class CoSweepTab(BaseMeasurementTab):
             self.lbl_eta.setText(timing.replace("Estimated total:", "ETA (estimated total):", 1))
             self.lbl_eta.setToolTip(self.lbl_sweep_summary.toolTip())
         self._precision_error = ""
+        self._precision_step_warning = ""
         try:
             precision = self._precision_check(trajectory)
         except ValueError as ex:
@@ -983,6 +984,9 @@ class CoSweepTab(BaseMeasurementTab):
             self._precision_error = precision
         self._last_precision_signature = self._precision_signature()
         self.lbl_precision.setText(precision)
+        self.lbl_precision.setProperty("role", "warning-hint" if self._precision_step_warning else "hint")
+        self.lbl_precision.style().unpolish(self.lbl_precision)
+        self.lbl_precision.style().polish(self.lbl_precision)
         self.lbl_sweep_summary.setText(f"{mode} · {coordinate_label}. {order}\n{axes}\nEstimated points: {points}\n{timing}\n{precision}")
         self.refresh_output_preview()
 
@@ -1351,8 +1355,18 @@ class CoSweepTab(BaseMeasurementTab):
             if status.quantum is not None:
                 resolutions[axis] = status.quantum
             messages.append(message)
+        # Checked on the requested targets, before they are rounded in place.
+        warnings = [
+            warning for device, axis in (("g1", "vtg"), ("g2", "vbg"), ("g3", "vds")) if axis in resolutions
+            if (warning := trajectory_step_warning(
+                f"{device.upper()} / {labels[axis]}", [point[axis] for point in points], resolutions[axis]))
+        ]
+        self._precision_step_warning = " ".join(warnings)
         validate_voltage_points(points, resolutions)
-        return (" ".join(messages) + " Targets round to the nearest source increment.") if messages else "Keithley source resolution: not applicable."
+        if not messages:
+            return "Keithley source resolution: not applicable."
+        return " ".join(messages) + " Targets round to the nearest source increment." + (
+            " WARNING: " + self._precision_step_warning if warnings else "")
 
     @run_filename_snapshot
     def start_run(self):

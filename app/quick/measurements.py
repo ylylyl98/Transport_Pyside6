@@ -28,7 +28,7 @@ from app.workers.dual_gate import DualGateWorker
 from app.workers.line_sweep import LineSweepWorker
 from app.workers.cosweep import CoSweepWorker, build_cosweep_points, validate_cosweep_params
 from app.workers.photocurrent import PhotocurrentWorker
-from app.voltage_resolution import source_resolution_status, validate_voltage_points
+from app.voltage_resolution import source_resolution_status, sweep_step_warning, validate_voltage_points
 from app.plot_ranges import coordinate_ranges
 from app.utils import _frange_inc
 from app.gate_transform import derived_to_gates, gates_to_derived
@@ -278,6 +278,7 @@ class MeasurementService(QObject):
                 for key in ("conditions", "bias_conditions") for row in values.get(key, [])):
             names.append("g4")
         parts = []
+        quanta = {}
         for name in names:
             session = self.device_manager.get_session(name)
             if session is None:
@@ -286,9 +287,64 @@ class MeasurementService(QObject):
             if status.quantum is None:
                 parts.append(f"{name.upper()}: resolution unconfirmed")
             else:
+                quanta[name] = status.quantum
                 source_range = getattr(session, "cached_source_voltage_range_v", None)
                 parts.append(f"{name.upper()}: {float(source_range):g} V range / {status.quantum:g} V step")
-        return " · ".join(parts) + (" · Targets round to nearest source increment" if parts else "")
+        summary = " · ".join(parts) + (" · Targets round to nearest source increment" if parts else "")
+        warnings = self._sweep_step_warnings(values, quanta)
+        return summary + ("\nWarning: " + " ".join(warnings) if warnings else "")
+
+    @Property(bool, notify=resolutionSummaryChanged)
+    def resolutionWarning(self):
+        """True when a requested sweep step is finer than a source can program."""
+        return "\nWarning: " in self.resolutionSummary
+
+    def _sweep_step_warnings(self, values, quanta):
+        """Requested raw-voltage sweep steps that a connected source cannot resolve.
+
+        Cached values only. Derived (doping / E-field) sweeps are not judged
+        here; the run log reports them from the built trajectory instead.
+        """
+        if not quanta:
+            return []
+        devices = {"Vtg": "g1", "Vbg": "g2", "Vds": "g3"}
+        steps = []  # (axis label, step in volts)
+
+        def line_sweep(row):
+            if row.get("mode", "Raw") != "Raw":
+                return
+            try:
+                intervals = int(row.get("n_points", 0)) - 1
+            except (TypeError, ValueError):
+                return
+            if intervals < 1:
+                return
+            for axis in ("vtg", "vbg", "vds"):
+                if row.get(f"raw_{axis}_active"):
+                    try:
+                        span = float(row.get(f"raw_{axis}_stop")) - float(row.get(f"raw_{axis}_start"))
+                    except (TypeError, ValueError):
+                        continue
+                    steps.append((axis.capitalize(), span / intervals))
+
+        if self._mode == 0:
+            steps.append(("Vds", values.get("vds_step")))
+        elif self._mode == 2 and values.get("coordinate_mode", "Raw") == "Raw":
+            for axis in (values.get("axis_fast"), values.get("axis_slow")):
+                if axis in devices:
+                    steps.append((axis, values.get(f"{axis.lower()}_step")))
+        elif self._mode in (1, 4):
+            rows = [row for row in values.get("conditions", []) if row.get("enabled", True)] if self._mode == 4 else []
+            for row in rows or [values]:
+                line_sweep(row)
+        warnings = []
+        for axis, step in steps:
+            device = devices[axis]
+            if device in quanta:
+                warning = sweep_step_warning(f"{device.upper()} / {axis}", step, quanta[device])
+                if warning and warning not in warnings:
+                    warnings.append(warning)
+        return warnings
 
     @Property("QVariantMap", notify=fieldsChanged)
     def filenameField(self):

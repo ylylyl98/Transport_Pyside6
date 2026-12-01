@@ -76,6 +76,32 @@ class QuickResolutionPreflightTests(unittest.TestCase):
         self.manager.sessions['g1'].cached_source_voltage_range_v = None
         self.assertIn('G1: resolution unconfirmed', self.service.resolutionSummary)
 
+    def test_summary_warns_when_sweep_step_is_below_source_resolution(self):
+        self.service.mode = 0
+        self.assertFalse(self.service.resolutionWarning)
+        source = self.manager.sessions['g3']
+        source.identity = 'KEITHLEY INSTRUMENTS INC.,MODEL 236,,A10'
+        source.cached_source_voltage_range_v = 110.
+        self.service._values[0]['vds_step'] = .002
+        summary = self.service.resolutionSummary
+        self.assertIn('G3 / Vds: sweep step 0.002 V is smaller than the 0.01 V source resolution', summary)
+        self.assertTrue(self.service.resolutionWarning)
+        self.service._values[0]['vds_step'] = .01
+        self.assertFalse(self.service.resolutionWarning)
+
+    def test_summary_warns_for_raw_gate_scan_and_map_steps(self):
+        gate = self.manager.sessions['g1']
+        gate.identity = 'KEITHLEY INSTRUMENTS INC.,MODEL 236,,A10'
+        gate.cached_source_voltage_range_v = 110.
+        self.service.mode = 1
+        self.service._values[1].update(mode='Raw', raw_vtg_active=True, raw_vtg_start=0., raw_vtg_stop=.1, n_points=51)
+        self.assertIn('G1 / Vtg: sweep step 0.002 V', self.service.resolutionSummary)
+        self.service.mode = 2
+        self.service._values[2].update(coordinate_mode='Raw', axis_fast='Vtg', axis_slow='None', vtg_step=.005)
+        self.assertIn('G1 / Vtg: sweep step 0.005 V', self.service.resolutionSummary)
+        self.service._values[2].update(coordinate_mode='Derived')
+        self.assertFalse(self.service.resolutionWarning)
+
     def test_refreshed_resolution_updates_execution_snapshot(self):
         app = QCoreApplication.instance() or QCoreApplication([])
         self.service.mode = 0

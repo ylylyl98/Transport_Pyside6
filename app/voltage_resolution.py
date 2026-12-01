@@ -84,6 +84,43 @@ def validate_voltage_points(points, resolutions):
             point[axis] = round_voltage(point[axis], quantum)
 
 
+def sweep_step_warning(label, step, quantum):
+    """Warning text when a sweep step is finer than the source can program, else ""."""
+    try:
+        step, quantum = abs(float(step)), float(quantum)
+    except (TypeError, ValueError, OverflowError):
+        return ""
+    if not (math.isfinite(step) and math.isfinite(quantum)) or quantum <= 0:
+        return ""
+    if step <= quantum * 1e-6 or step + quantum * 1e-9 >= quantum:
+        return ""
+    return (
+        f"{label}: sweep step {step:.4g} V is smaller than the {quantum:g} V source resolution; "
+        "neighbouring points repeat the same output level. "
+        "A lower maximum source voltage selects a finer range."
+    )
+
+
+def trajectory_step_warning(label, targets, quantum):
+    """``sweep_step_warning`` for the typical point-to-point move of a trajectory.
+
+    Uses the median non-zero move between consecutive targets, so one short
+    step at a region boundary or a fixed (unswept) source does not warn.
+    """
+    try:
+        values = [float(target) for target in targets]
+        quantum = float(quantum)
+    except (TypeError, ValueError, OverflowError):
+        return ""
+    if not math.isfinite(quantum) or quantum <= 0:
+        return ""
+    moves = sorted(
+        move for move in (abs(b - a) for a, b in zip(values, values[1:]))
+        if math.isfinite(move) and move > quantum * 1e-6
+    )
+    return sweep_step_warning(label, moves[len(moves) // 2], quantum) if moves else ""
+
+
 def validate_source_targets(session, targets, label, ramp_step=None, refresh=False):
     """Validate the physical setpoints of one Keithley against its active range.
 
