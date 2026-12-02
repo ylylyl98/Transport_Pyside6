@@ -34,8 +34,14 @@ class AnalysisMetadataMappingTests(unittest.TestCase):
         self.assertEqual(conditions({'path':str(b), 'metadata':bypath[b].metadata})['Bias2'], 'Follow')
         self.assertEqual(bypath[b].metadata['signal_chain']['drag_drive']['mode'], 'single_drive')
         old_signature = self.cache[b][0]
+        old_stat = source.stat()
         payload['status'] = 'stopped'
         source.write_text(json.dumps(payload) + ' ', encoding='utf-8')
+        # Keep the edit the same size and change mtime deterministically;
+        # fast rewrites can share a timestamp on Windows CI filesystems.
+        self.assertEqual(source.stat().st_size, old_stat.st_size)
+        os.utime(source, ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns + 2_000_000_000))
+        self.assertGreater(source.stat().st_mtime_ns, old_stat.st_mtime_ns)
         records, _ = discover_history(self.root, self.cache)
         self.assertEqual(next(r.status for r in records if r.path == b), 'stopped')
         self.assertNotEqual(self.cache[b][0], old_signature)
