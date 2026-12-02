@@ -192,9 +192,11 @@ def _widgets(application, output, report):
         if window is not None:
             window.tab_curve_compare.shutdown()
             window.png_exporter.shutdown()
-            window.magnet1000.shutdown()
-            window.lakeshore335.shutdown()
-            window.magnet2100.shutdown()
+            if window.setup_backend == "1000":
+                window.magnet1000.shutdown()
+                window.lakeshore335.shutdown()
+            elif window.setup_backend == "2100":
+                window.magnet2100.shutdown()
             window.device_manager.shutdown()
             window.hide()
             window.deleteLater()

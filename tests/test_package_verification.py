@@ -15,6 +15,20 @@ from tools.build_windows import build_environment
 
 
 class PackageVerificationTests(unittest.TestCase):
+    def test_widgets_smoke_handles_each_configured_backend(self):
+        from PySide6.QtWidgets import QApplication
+        from app.package_smoke import _widgets
+        from utils.config import cfg, SetupConfig
+
+        for backend, temperature in (("1000", "ls335"), ("2100", "2100"), ("none", "external")):
+            with self.subTest(backend=backend), tempfile.TemporaryDirectory() as directory:
+                report = {}
+                with patch.object(cfg, "setup", SetupConfig(backend, temperature)), \
+                        patch("app.package_smoke._history_check") as history_check:
+                    _widgets(QApplication.instance(), Path(directory), report)
+                self.assertEqual(report["widgets"], {"visible": True, "plot_drawn": True})
+                history_check.assert_called_once()
+
     def test_build_search_path_cannot_collect_dlls_from_unrelated_tools(self):
         source = {"PATH": "unrelated-poppler;unrelated-Qt", "PYTHONPATH": "another-project",
                   "QT_PLUGIN_PATH": "local-Qt", "GITHUB_SHA": "test-commit"}
