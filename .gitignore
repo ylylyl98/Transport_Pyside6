@@ -6,6 +6,7 @@ __pycache__/
 *.py[cod]
 
 # Local migration copies, rollback backups, and verification artifacts
+/Transport_LocalOnly.bat
 tmp/
 offline_results_*.json
 *_preview.png
