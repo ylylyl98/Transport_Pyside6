@@ -19,6 +19,8 @@ from app.ui.tabs.gate_scan_tab import GateScanTab
 from app.ui.widgets.collapsible_section import CollapsibleSection
 from app.ui.widgets.expandable_line_edit import ExpandableLineEdit
 from app.ui.widgets.status_panel import SectionHeader
+from app.ui.widgets.safe_combo import SafeComboBox
+from app.ui.widgets.safe_spinbox import SafeDoubleSpinBox
 
 
 class BFieldGateScanTab(GateScanTab):
@@ -195,12 +197,12 @@ class BFieldGateScanTab(GateScanTab):
         control_row = QtWidgets.QHBoxLayout(self.bfield_control_row)
         control_row.setContentsMargins(0, 0, 0, 0)
         control_row.addWidget(QtWidgets.QLabel("Rate (Oe/s):"))
-        self.bfield_rate = QtWidgets.QDoubleSpinBox()
+        self.bfield_rate = SafeDoubleSpinBox()
         self.bfield_rate.setDecimals(6)
         self.bfield_rate.setRange(0.000001, rate_a_per_s_to_t_per_min(cfg.magnet.gate_scan_rate_a_per_s) * BFIELD_RATE_DISPLAY_SCALE)
         control_row.addWidget(self.bfield_rate)
         control_row.addWidget(QtWidgets.QLabel("Approach:"))
-        self.bfield_approach = QtWidgets.QComboBox()
+        self.bfield_approach = SafeComboBox()
         for value, title in (("linear", "Linear"), ("no_overshoot", "No Overshoot"), ("oscillate", "Oscillate")):
             self.bfield_approach.addItem(title, value)
         self.bfield_approach.setToolTip("No Overshoot slows near target; Oscillate crosses the target before settling.")
@@ -208,7 +210,7 @@ class BFieldGateScanTab(GateScanTab):
         layout.addWidget(self.bfield_control_row)
         settle_row = QtWidgets.QHBoxLayout()
         settle_row.addWidget(QtWidgets.QLabel("Extra settle delay (s):"))
-        self.bfield_extra_settle = QtWidgets.QDoubleSpinBox()
+        self.bfield_extra_settle = SafeDoubleSpinBox()
         self.bfield_extra_settle.setRange(0, 86400)
         self.bfield_extra_settle.setDecimals(2)
         self.bfield_extra_settle.setToolTip("Additional wait after field stability and thermal qualification, before the gate scan.")

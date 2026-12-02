@@ -43,7 +43,8 @@ class CurveCompareUITests(unittest.TestCase):
             self.app.processEvents()
             if condition():
                 return
-            QtTest.QTest.qWait(20)
+            # Yield the GIL to Python workers while polling Qt events.
+            time.sleep(0.02)
         self.fail("Timed out waiting for comparison workspace")
 
     def scan(self, name, date, kind="vds_sweep"):
@@ -437,8 +438,7 @@ class CurveCompareUITests(unittest.TestCase):
     def test_live_file_refresh_preserves_current_index_and_scroll_position(self):
         paths = [self.scan(f"scan_{i:03}", "2026-10-02") for i in range(40)]
         self.page.refresh()
-        # Indexing the bulk fixture can exceed the ordinary single-file budget.
-        self.wait_for(lambda: not self.page.busy, timeout=20)
+        self.wait_for(lambda: not self.page.busy)
         source_row = next(i for i, record in enumerate(self.page.model.records) if record.path == paths[0])
         self.page.model.setData(self.page.model.index(source_row, 0), QtCore.Qt.CheckState.Checked, QtCore.Qt.ItemDataRole.CheckStateRole)
         self.wait_for(lambda: not self.page.busy)

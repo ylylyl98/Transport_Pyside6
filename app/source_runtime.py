@@ -14,7 +14,9 @@ _runtime = None
 
 
 def root_hash(root):
-    return hashlib.sha256(os.path.normpath(os.path.abspath(str(root))).lower().encode("utf-8")).hexdigest()[:16]
+    # Resolve Windows 8.3 aliases before comparing the launcher's root to ROOT.
+    path = str(Path(root).resolve()) if sys.platform == "win32" else os.path.abspath(root)
+    return hashlib.sha256(os.path.normpath(path).lower().encode("utf-8")).hexdigest()[:16]
 
 
 def names(root):

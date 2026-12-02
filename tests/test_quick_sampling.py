@@ -204,9 +204,11 @@ class QuickSamplingTests(unittest.TestCase):
             self.assertTrue(model.cells(0)[0]["samplingWarning"])
 
             service.mode = 5
-            magnetic = section("Magnetic field trajectory")
-            self.assertIn("Continuous", magnetic["description"])
-            self.assertNotIn("samplingText", magnetic)
+            service.setValue("measurement_mode", "continuous")
+            magnetic = section("1 · Sweep")
+            self.assertIn("ramp + measure", magnetic["description"])
+            self.assertIn("Rate limit:", magnetic["samplingText"])
+            self.assertNotIn("Points / pass:", magnetic["samplingText"])
         finally:
             service.deleteLater()
             app.sendPostedEvents(None, 0)

@@ -10,7 +10,7 @@ from app.ui.magnet_panel import MagnetPanel
 from controllers.attodry2100_controller import AttoDRY2100Controller
 from controllers.magnet_controller import MagnetController, _MagnetWorker
 from utils.config import AttoDRY2100Config
-from utils.config import cfg
+from utils.config import cfg, SetupConfig
 
 
 class _Fake1000(QtCore.QObject):
@@ -502,9 +502,12 @@ class MainWindowMagnetLifecycleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
-    def test_main_window_owns_one_controller_of_each_type(self):
+    def test_main_window_owns_only_configured_controllers(self):
         from app.ui.main_window import MainWindow
-        window = MainWindow()
+        from app.ui.unavailable_controller import UnavailableController
+        with patch.object(cfg, "setup", SetupConfig("1000", "ls335")):
+            window = MainWindow()
+        self.addCleanup(window.close)
         self.assertIs(window.magnet_panel.magnet1000, window.magnet1000)
         self.assertIs(window.magnet1000.heating_interlock, window.lakeshore335.heating_interlock)
         self.assertIs(window.magnet_panel.magnet2100, window.magnet2100)
@@ -513,18 +516,13 @@ class MainWindowMagnetLifecycleTests(unittest.TestCase):
         self.assertEqual(window.instrument_workspace.pages.count(), 3)
         view_actions = {action.text() for action in window.view_menu.actions()}
         self.assertIn(window.instrument_dock.windowTitle(), view_actions)
-        window.magnet1000.shutdown()
-        window.lakeshore335.shutdown()
-        self.assertTrue(window.magnet2100.shutdown(0.5))
-        window.deleteLater()
+        self.assertIsInstance(window.magnet2100, UnavailableController)
 
     def test_close_event_keeps_window_open_when_2100_shutdown_unconfirmed(self):
         from app.ui.main_window import MainWindow
-        window = MainWindow()
-        real_shutdown_1000 = window.magnet1000.shutdown
-        real_shutdown = window.magnet2100.shutdown
-        window.magnet1000.shutdown = lambda: None
-        window.magnet2100.shutdown = lambda: False
+        with patch.object(cfg, "setup", SetupConfig("2100", "2100")):
+            window = MainWindow()
+        self.addCleanup(window.close)
 
         class Event:
             accepted = False
@@ -533,16 +531,11 @@ class MainWindowMagnetLifecycleTests(unittest.TestCase):
             def ignore(self): self.ignored = True
 
         event = Event()
-        with patch("app.ui.main_window.QtWidgets.QMessageBox.critical"):
+        with patch("app.ui.main_window.QtWidgets.QMessageBox.critical"), \
+                patch.object(window.magnet2100, "shutdown", return_value=False):
             window.closeEvent(event)
         self.assertFalse(event.accepted)
         self.assertTrue(event.ignored)
-        window.magnet1000.shutdown = real_shutdown_1000
-        real_shutdown_1000()
-        window.lakeshore335.shutdown()
-        window.magnet2100.shutdown = real_shutdown
-        real_shutdown(0.5)
-        window.deleteLater()
 
 
 if __name__ == "__main__":

@@ -54,7 +54,8 @@ def tick():
             QtTest.QTest.mouseClick(menu, QtCore.Qt.MouseButton.LeftButton,
                                    pos=menu.actionGeometry(action).center())
         QtCore.QTimer.singleShot(50, select_item)
-        QtTest.QTest.mouseClick(page.export_button, QtCore.Qt.MouseButton.LeftButton)
+        # The main button now exports immediately; selection lives in its menu.
+        page.export_button.showMenu()
     elif stage == 2 and page.last_export_result:
         stage = 3
         report('export_complete', visible=window.isVisible(), result=page.last_export_result)

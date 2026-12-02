@@ -16,7 +16,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 
 from app.app_identity import configure_qapp, set_windows_app_id
 from app.update_check import UpdateService
-from app.settings import get_app_settings
+from app.settings import get_app_settings, magnetic_controls_visible, MAGNETIC_CONTROLS_KEY
 from app.curve_history import device_history_folder
 from app.quick.instruments import InstrumentService
 from app.quick.lockin import LockinService
@@ -34,6 +34,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class ApplicationBackend(QObject):
     changed = Signal()
+    magneticControlsChanged = Signal()
+    magneticControlsChanging = Signal()
     closeReady = Signal()
     chooseFolderRequested = Signal()
     choosePlotFileRequested = Signal()
@@ -43,6 +45,7 @@ class ApplicationBackend(QObject):
         super().__init__(parent)
         self._offline = offline
         self.settings = get_app_settings()
+        self._show_magnetic_controls = magnetic_controls_visible(self.settings)
         self._updates = UpdateService(self, settings=self.settings)
         self._message = "OFFLINE PREVIEW — synthetic data; acquisition disabled" if offline else "Ready"
         self._closing = False
@@ -165,6 +168,46 @@ class ApplicationBackend(QObject):
         self.settings.setValue("png_export/automatic", self._auto_png)
         self.changed.emit()
     autoPng = Property(bool, lambda self: self._auto_png, _set_auto_png, notify=changed)
+
+    def _set_show_magnetic_controls(self, visible):
+        visible = bool(visible)
+        if visible == self._show_magnetic_controls:
+            return
+        if self._closing or not self.is_idle():
+            self.report("Wait for measurements and instrument operations to finish before changing magnetic visibility")
+            self.magneticControlsChanged.emit()
+            return
+        if not visible and any(self._magnet.connections.values()):
+            self.report("Disconnect magnet and temperature instruments before hiding their controls")
+            self.magneticControlsChanged.emit()
+            return
+        wait_for_temperature, _ = self._magnet.measurement_settings()
+        if not visible and wait_for_temperature:
+            self.report('Turn off "Wait for stable temperature before measurement" before hiding magnetic controls')
+            self.magneticControlsChanged.emit()
+            return
+        self.magneticControlsChanging.emit()
+        if not visible and self._measurement.mode >= 4:
+            self._measurement.mode = 0
+            if self._measurement.mode >= 4:
+                self.report("Finish editing the magnetic measurement before hiding its controls")
+                self.magneticControlsChanged.emit()
+                return
+        self._show_magnetic_controls = visible
+        self.settings.setValue(MAGNETIC_CONTROLS_KEY, visible)
+        self.settings.sync()
+        self.magneticControlsChanged.emit()
+
+    showMagneticControls = Property(bool, lambda self: self._show_magnetic_controls,
+                                   _set_show_magnetic_controls, notify=magneticControlsChanged)
+
+    def _select_startup_mode(self, mode):
+        if mode is None and self._offline:
+            mode = int(self.preference("previewMode", 0))
+        if mode is not None:
+            if not self.showMagneticControls and 4 <= mode < len(self._measurement.modes):
+                mode = 0
+            self._measurement.mode = mode
 
     def _set_font_size(self, size):
         self._font_size = int(size)
@@ -412,10 +455,7 @@ def main(argv=None):
     backend = ApplicationBackend(offline=args.preview)
     if args.dark:
         backend.dark = True
-    if args.mode is not None:
-        backend._measurement.mode = args.mode
-    elif args.preview:
-        backend._measurement.mode = int(backend.preference("previewMode", 0))
+    backend._select_startup_mode(args.mode)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("appBackend", backend)
     errors = []

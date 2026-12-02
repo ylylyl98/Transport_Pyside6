@@ -211,8 +211,10 @@ class WorkerInterlockTests(unittest.TestCase):
             service.heating_interlock.note_magnet(zero_magnet_snapshot())
             self.assertFalse(service.heatingBlockReason)
             service.selectBackend('2100')
+            self.assertEqual(service.backend, '1000')
+            self.assertIn('restart', service.message)
             service.heating_interlock.invalidate_magnet()
-            self.assertFalse(service.heatingBlockReason)
+            self.assertTrue(service.heatingBlockReason)
         finally:
             service.close()
 

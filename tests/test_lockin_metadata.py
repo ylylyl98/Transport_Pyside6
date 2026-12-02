@@ -103,6 +103,7 @@ class LockinMetadataTests(unittest.TestCase):
             sample_temperature_k: float = 1.67
         reading = Reading()
         window = SimpleNamespace(
+            setup_backend="1000", lakeshore335=SimpleNamespace(),
             magnet_panel=SimpleNamespace(_backend="1000"),
             device_manager=SimpleNamespace(states={"lockin": "ok"}),
             magnet1000=SimpleNamespace(latest_snapshot=reading),
@@ -143,7 +144,10 @@ class LockinMetadataTests(unittest.TestCase):
         tab.begin_run_logging = lambda *_args: None
         tab.end_run_logging = lambda *_args: None
         captured = []
+        from app.workers.line_sweep import LineSweepWorker
         def worker(*_args, **kwargs):
+            if "signal_chain" not in kwargs:
+                return LineSweepWorker(*_args, **kwargs)  # Keep trajectory validation real.
             captured.append(kwargs["signal_chain"]["lockin_settings"])
             raise RuntimeError("stop before launching test worker")
         tab._batch_starting = True

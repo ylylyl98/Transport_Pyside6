@@ -6,14 +6,14 @@ import math
 import time
 
 from PySide6 import QtWidgets
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QSignalBlocker, QTimer
 
 from app.app_identity import APP_NAME, configure_qapp, set_windows_app_id
 from app.update_check import UpdateService
 from app.device_manager import DeviceManager
 from app.engine.gate_scan_field_batch import GateScanFieldBatch
 from app.engine.bfield_transport_router import BFieldTransportRouter
-from app.settings import get_app_settings
+from app.settings import get_app_settings, magnetic_controls_visible, MAGNETIC_CONTROLS_KEY
 from controllers.attodry2100_controller import AttoDRY2100Controller
 from controllers.magnet_controller import MagnetController
 from controllers.lakeshore335_controller import LakeShore335Controller
@@ -58,6 +58,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reload_style_action = install_style_reload(
             self, self.view_menu, font_size_provider=lambda: cfg.font_size_pt)
         self.view_menu.addAction("Reset window layout", lambda: reset_workspace(self))
+        self.magnetic_controls_action = self.view_menu.addAction("Show magnetic controls")
+        self.magnetic_controls_action.setCheckable(True)
+        self.magnetic_controls_action.setChecked(magnetic_controls_visible())
+        self.magnetic_controls_action.toggled.connect(self._set_magnetic_controls_visible)
         self.tools_menu = self.workspace_menu.addMenu("Tools")
         self.runtime_settings_action = self.tools_menu.addAction("Runtime settings…", self._show_runtime_settings)
         self.preview_action = self.tools_menu.addAction("Offline UI preview…", self._open_ui_preview)
@@ -296,6 +300,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._update_temperature_summary()
         self._temperature_summary_timer.timeout.connect(self._update_ls_input_summary)
         restore_workspace(self)
+        self._apply_magnetic_controls_visible(self.magnetic_controls_action.isChecked())
         self.update_service.start()
 
     def _setup_updates(self):
@@ -376,10 +381,52 @@ class MainWindow(QtWidgets.QMainWindow):
             or self.lockin_panel._worker is not None or self.drive_lockin_panel._worker is not None
         )
 
+    def _set_magnetic_controls_visible(self, visible):
+        rejection = ""
+        if not visible and (not self._runtime_settings_idle()
+                            or any(self.magnet_panel._connected.values())
+                            or self.magnet1000.is_connected
+                            or self.lakeshore335.is_connected
+                            or self.magnet2100.exclusive_owner
+                            or self.magnet_panel._sdk_connect_pending
+                            or self.magnet_panel._refresh_pending_backend is not None
+                            or self.lakeshore335.input_configuration_pending):
+            rejection = ("Finish measurements and instrument operations, then disconnect magnet "
+                         "and temperature devices before hiding their controls.")
+        elif (not visible and self.setup_backend == "1000"
+              and self.sample_temperature_bar.wait_check.isChecked()):
+            rejection = 'Turn off "Wait until stable" before hiding magnetic controls.'
+        if rejection:
+            with QSignalBlocker(self.magnetic_controls_action):
+                self.magnetic_controls_action.setChecked(True)
+            self.statusBar().showMessage(rejection, 12000)
+            return
+        settings = get_app_settings()
+        settings.setValue(MAGNETIC_CONTROLS_KEY, visible)
+        settings.sync()
+        self._apply_magnetic_controls_visible(visible)
+
+    def _apply_magnetic_controls_visible(self, visible):
+        visible = visible and self.setup_backend != "none"
+        if not visible and self.tabs.currentWidget() in (self.tab_bfield_gate_scan, self.tab_bfield_transport):
+            self.tabs.setCurrentWidget(self.tab_dual)
+        self.conn_dock.btn_stop.setToolTip(
+            "Stop measurements, request safe voltage ramps to 0 V, and pause magnets. This does not mean zero magnetic field."
+            if visible else "Stop measurements and request safe voltage ramps to 0 V.")
+        for tab in (self.tab_bfield_gate_scan, self.tab_bfield_transport):
+            index = self.tabs.indexOf(tab)
+            if index >= 0:
+                self.tabs.setTabVisible(index, visible)
+        self.instrument_workspace.set_magnetic_controls_visible(visible)
+        self.temperature_summary.setVisible(visible)
+        if self._runtime_settings_dialog is not None:
+            self._runtime_settings_dialog.set_magnetic_controls_visible(visible)
+
     def _show_runtime_settings(self):
         from app.ui.runtime_settings_dialog import RuntimeSettingsDialog
         if self._runtime_settings_dialog is None:
             self._runtime_settings_dialog = RuntimeSettingsDialog(self, cfg, self._runtime_settings_idle)
+            self._runtime_settings_dialog.set_magnetic_controls_visible(self.magnetic_controls_action.isChecked())
         self._runtime_settings_dialog.show()
         self._runtime_settings_dialog.raise_()
         self._runtime_settings_dialog.activateWindow()

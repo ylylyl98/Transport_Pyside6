@@ -20,7 +20,8 @@ class InstrumentWorkspace(QtWidgets.QWidget):
         layout.addWidget(manage)
         self.pages = QtWidgets.QTabWidget()
         self.pages.addTab(self.scroll(connections), "Gate / DAQ")
-        self.pages.addTab(self.scroll(magnet), "Magnet")
+        self.magnet_page = self.scroll(magnet)
+        self.pages.addTab(self.magnet_page, "Magnet")
         self.lockin_pages = QtWidgets.QTabWidget()
         self.lockin_pages.addTab(self.scroll(lockin), "Primary · Drag or Drive")
         if drive_lockin is not None:
@@ -84,6 +85,9 @@ class InstrumentWorkspace(QtWidgets.QWidget):
 
     def show_signal_chain(self):
         self.show_dialog(self.signal_dialog)
+
+    def set_magnetic_controls_visible(self, visible):
+        self.pages.setTabVisible(self.pages.indexOf(self.magnet_page), visible)
 
     def save_page(self, index):
         get_app_settings().setValue("workspace/instrument_page", index)

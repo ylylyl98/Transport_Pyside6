@@ -37,7 +37,7 @@ ApplicationWindow {
     property var scrollPositions: ({})
     property int scrollMode: 0
     function openInstrumentPage(section) {
-        instruments.section = section
+        instruments.section = section === 2 && !backend.showMagneticControls ? 0 : section
         showInstruments = true
     }
     function revealSetupItem(item) {
@@ -111,14 +111,14 @@ ApplicationWindow {
                         text: window.width < 1000 ? "STOP / ZERO VOLTAGES" : "STOP ALL / ZERO VOLTAGES"
                         font.bold: true
                         Accessible.name: "Stop all measurements and ramp voltages to zero"
-                        Accessible.description: window.backend.magnet.magnetEnabled ? "Requests safe voltage ramps and magnet pause. Magnetic field is not zeroed." : "Requests safe electrical output cleanup."
+                        Accessible.description: window.backend.showMagneticControls && window.backend.magnet.magnetEnabled ? "Requests safe voltage ramps and magnet pause. Magnetic field is not zeroed." : "Requests safe electrical output cleanup."
                         ToolTip.visible: hovered
-                        ToolTip.text: window.backend.magnet.magnetEnabled ? "Requests safe voltage ramps and magnet pause. Does not zero magnetic field." : "Requests safe electrical output cleanup."
+                        ToolTip.text: Accessible.description
                         onClicked: window.backend.emergencyStop()
                     }
                     Label {
                         objectName: "stopFieldNotice"
-                        visible: window.backend.magnet.magnetEnabled
+                        visible: window.backend.showMagneticControls && window.backend.magnet.magnetEnabled
                         text: "Magnetic field is not zeroed"
                         color: Theme.muted
                         font.pointSize: Theme.captionPointSize
@@ -157,6 +157,7 @@ ApplicationWindow {
                         MenuItem { text: "Show parameters"; checkable: true; checked: window.showParameters; onTriggered: { window.showParameters = checked; window.narrowPage = 0 } }
                         MenuItem { text: "Pin instruments beside the plot"; checkable: true; checked: window.pinInstruments; onTriggered: window.pinInstruments = checked }
                         MenuItem { text: "Show log (Ctrl+L)"; checkable: true; checked: window.showLog; onTriggered: window.showLog = checked }
+                        MenuItem { objectName: "showMagneticControls"; text: "Show magnetic controls"; checkable: true; checked: window.backend.showMagneticControls; onTriggered: window.backend.showMagneticControls = checked }
                         MenuItem { text: "Save channel PNGs after measurements"; checkable: true; checked: window.backend.autoPng; onTriggered: window.backend.autoPng = checked }
                         MenuSeparator {}
                         MenuItem { text: "Reload analysis"; onTriggered: window.backend.history.reload() }
@@ -231,11 +232,12 @@ ApplicationWindow {
                         HoverHandler { id: folderHover }
                     }
                     Label {
-                        text: window.backend.magnet.summary + "  ·  " + window.backend.instruments.devices.filter(d => d.connected).length + " instruments connected"
+                        objectName: "instrumentSummary"
+                        text: (window.backend.showMagneticControls ? window.backend.magnet.summary + "  ·  " : "") + window.backend.instruments.devices.filter(d => d.connected).length + " instruments connected"
                         color: Theme.muted; elide: Text.ElideRight
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         ToolTip.visible: statusHover.hovered
-                        ToolTip.text: window.backend.magnet.summary + "\n" + window.backend.instruments.devices.map(d => d.label + ": " + d.state).join(" · ")
+                        ToolTip.text: (window.backend.showMagneticControls ? window.backend.magnet.summary + "\n" : "") + window.backend.instruments.devices.map(d => d.label + ": " + d.state).join(" · ")
                         HoverHandler { id: statusHover }
                     }
                 }
@@ -268,8 +270,11 @@ ApplicationWindow {
                     function indexForMode(mode) { return availableModes.findIndex(item => item.id === mode) }
                     readonly property real naturalWidth: {
                         let total = 0
-                        for (let i = 0; i < count; ++i) total += itemAt(i).implicitWidth
-                        return total + Math.max(0, count - 1) * measurementTabsView.spacing
+                        let shown = 0
+                        for (let i = 0; i < count; ++i) {
+                            if (itemAt(i).visible) { total += itemAt(i).implicitWidth; ++shown }
+                        }
+                        return total + Math.max(0, shown - 1) * measurementTabsView.spacing
                     }
                     function revealCurrent() {
                         measurementTabsView.positionViewAtIndex(currentIndex, ListView.Contain)
@@ -287,6 +292,10 @@ ApplicationWindow {
                     onCurrentIndexChanged: {
                         if (!navigationReady) return
                         const selected = availableModes[currentIndex]
+                        if (selected && selected.id >= 4 && !window.backend.showMagneticControls) {
+                            setCurrentIndex(indexForMode(window.backend.measurement.mode < 4 ? window.backend.measurement.mode : 0))
+                            return
+                        }
                         if (enabled && selected && selected.id !== window.backend.measurement.mode)
                             window.backend.measurement.mode = selected.id
                         // A rejected request must never leave a different tab selected.
@@ -299,6 +308,18 @@ ApplicationWindow {
                         function onModeChanged() {
                             measurementMode.setCurrentIndex(measurementMode.indexForMode(window.backend.measurement.mode))
                             Qt.callLater(measurementMode.revealCurrent)
+                        }
+                    }
+                    Connections {
+                        target: window.backend
+                        function onMagneticControlsChanging() { measurementMode.navigationReady = false }
+                        function onMagneticControlsChanged() {
+                            // Preserve the selected mode while tab visibility/layout settles.
+                            Qt.callLater(() => {
+                                measurementMode.setCurrentIndex(measurementMode.indexForMode(window.backend.measurement.mode))
+                                measurementMode.navigationReady = true
+                                measurementMode.revealCurrent()
+                            })
                         }
                     }
                     contentItem: ListView {
@@ -319,7 +340,9 @@ ApplicationWindow {
                             required property int index
                             required property var modelData
                             objectName: "measurementTab" + modelData.id
-                            width: implicitWidth
+                            visible: window.backend.showMagneticControls || modelData.id < 4
+                            enabled: visible
+                            width: visible ? implicitWidth : 0
                             text: modelData.title
                             onClicked: window.backend.measurement.mode = modelData.id
                         }

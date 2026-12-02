@@ -21,6 +21,65 @@ class WorkspaceLayoutTests(unittest.TestCase):
         cls.window.close()
         cls.app.processEvents()
 
+    def test_magnetic_visibility_preserves_photocurrent_and_refuses_connected_hide(self):
+        w = self.window
+        action = w.magnetic_controls_action
+        old_address = w.conn_dock.cbo_mono.currentText()
+        old_fields = w.tab_bfield_gate_scan.bfield_fields.text()
+        try:
+            action.setChecked(True)
+            w.conn_dock.cbo_mono.setCurrentText("ASRL99::INSTR")
+            w.tab_bfield_gate_scan.bfield_fields.setText("-1, 0, 1")
+            w.tabs.setCurrentWidget(w.tab_bfield_gate_scan)
+            action.setChecked(False)
+            self.assertFalse(action.isChecked())
+            self.assertIs(w.tabs.currentWidget(), w.tab_dual)
+            for tab in (w.tab_bfield_gate_scan, w.tab_bfield_transport):
+                self.assertFalse(w.tabs.isTabVisible(w.tabs.indexOf(tab)))
+            self.assertTrue(w.tabs.isTabVisible(w.tabs.indexOf(w.tab_photocurrent)))
+            self.assertEqual(w.conn_dock.cbo_mono.current_address(), "ASRL99::INSTR")
+            self.assertTrue(w.temperature_summary.isHidden())
+            w._update_temperature_summary()
+            self.assertTrue(w.temperature_summary.isHidden())
+            self.assertNotIn("magnet", w.conn_dock.btn_stop.toolTip().lower())
+            action.setChecked(True)
+            self.assertEqual(w.tab_bfield_gate_scan.bfield_fields.text(), "-1, 0, 1")
+            self.assertTrue(w.tabs.isTabVisible(w.tabs.indexOf(w.tab_bfield_gate_scan)))
+            self.assertTrue(w.tabs.isTabVisible(w.tabs.indexOf(w.tab_bfield_transport)))
+            self.assertIn("magnet", w.conn_dock.btn_stop.toolTip().lower())
+            with patch.dict(w.magnet_panel._connected, {"1000": True}):
+                action.setChecked(False)
+                self.assertTrue(action.isChecked())
+                self.assertTrue(w.tabs.isTabVisible(w.tabs.indexOf(w.tab_bfield_transport)))
+        finally:
+            action.setChecked(True)
+            w.conn_dock.cbo_mono.setCurrentText(old_address)
+            w.tab_bfield_gate_scan.bfield_fields.setText(old_fields)
+
+    def test_magnetic_visibility_requires_disabling_temperature_wait(self):
+        w = self.window
+        action = w.magnetic_controls_action
+        temperature_wait = w.sample_temperature_bar.wait_check
+        photocurrent = w.tab_photocurrent.run_panel
+        try:
+            temperature_wait.setChecked(True)
+            self.assertFalse(w.lakeshore335.is_connected)
+            self.assertIn("sample_temperature", photocurrent._external_start_blocks)
+            action.setChecked(False)
+            self.assertTrue(action.isChecked())
+            self.assertTrue(temperature_wait.isChecked())
+            self.assertIn('Turn off "Wait until stable"', w.statusBar().currentMessage())
+            self.assertIn("sample_temperature", photocurrent._external_start_blocks)
+
+            temperature_wait.setChecked(False)
+            action.setChecked(False)
+            self.assertFalse(action.isChecked())
+            self.assertNotIn("sample_temperature", photocurrent._external_start_blocks)
+        finally:
+            temperature_wait.setChecked(False)
+            action.setChecked(True)
+            w.statusBar().clearMessage()
+
     def test_instruments_share_left_workspace_without_right_docks(self):
         w = self.window
         docks = w.findChildren(QtWidgets.QDockWidget)

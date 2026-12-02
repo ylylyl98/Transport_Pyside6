@@ -141,6 +141,16 @@ Select a measurement mode using the tabs above the workspace. In narrow windows,
 use **Previous / Next** to scroll the tabs. Mode switching is locked during
 measurements and safe cleanup.
 
+For a setup without a magnet, such as Montana, uncheck **View → Show magnetic controls**.
+This hides both B-field measurement tabs, Magnet & temperature controls, and their
+status and timing settings. **Mono / Photocurrent and ordinary electrical measurements
+remain available**; addresses, protection settings, and history are retained.
+The choice persists in the local `TransportUI.ini` key `view/show_magnetic_controls`.
+Check it again to restore the controls. Finish measurements and hardware operations,
+then disconnect magnet and temperature instruments and turn off temperature-stability
+waiting before hiding their controls. If waiting is enabled, the app keeps the
+controls visible and asks you to turn it off first.
+
 1. **Sample & files:** set **Operator**, **Device / sample**, and **Data folder**.
    Use **Browse…** to select a writable local data directory, for example
    `C:\Measurements`. Files are grouped under `Data folder / Operator / Device`.

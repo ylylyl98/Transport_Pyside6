@@ -37,7 +37,7 @@ def quote(value):
 class SourceShortcutTests(unittest.TestCase):
     def test_unicode_checkout_properties_and_idempotence(self):
         with tempfile.TemporaryDirectory(prefix="transport-shortcut-") as temp:
-            root = Path(temp) / "Source \u6d4b\u8bd5 with spaces"
+            root = Path(temp).resolve() / "Source \u6d4b\u8bd5 with spaces"
             (root / "tools").mkdir(parents=True)
             (root / "assets").mkdir()
             shutil.copyfile(ROOT / "tools" / "Update-TransportShortcut.ps1", root / "tools" / "Update-TransportShortcut.ps1")

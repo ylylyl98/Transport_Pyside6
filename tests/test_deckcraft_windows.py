@@ -99,7 +99,8 @@ class WindowsAdapterTests(unittest.TestCase):
                     patch("app.deckcraft_windows.subprocess.Popen", return_value=process) as launch:
                 self.assertEqual(self.adapter.launch(deck), window)
                 self.assertEqual(self.adapter.launch(deck), window)
-                launch.assert_called_once_with([str(exe), "--control", "4242", str(deck)], cwd=exe.parent)
+                launch.assert_called_once_with([str(exe.resolve()), "--control", "4242", str(deck.resolve())],
+                                               cwd=exe.parent.resolve())
 
     def test_activation_refuses_to_steal_focus_from_another_application(self):
         window = DeckCraftWindow(12, 123, 4242)

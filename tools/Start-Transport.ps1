@@ -59,7 +59,9 @@ function Request-TransportSourceActivation {
 
 function Get-TransportSourceProcesses {
     param([string]$Root)
-    $normalized = [IO.Path]::GetFullPath($Root).TrimEnd('\', '/').ToLowerInvariant()
+    $prefix = [IO.Path]::GetFullPath($Root).TrimEnd('\', '/') + '\'
+    $comparison = [StringComparison]::OrdinalIgnoreCase
+    $mainEntryPattern = '(?:^|\\)(transport_ui|main)\.py$|(?:^|\\)app\\quick\\application\.py$|(?:^|\\)app\\ui\\main_window\.py$'
     $mainId = 0
     $uncertainId = 0
     $any = $false
@@ -67,26 +69,33 @@ function Get-TransportSourceProcesses {
         # Older launches do not hold the new mutex. Inspect them before touching Git.
         $processes = Get-CimInstance Win32_Process -Filter "Name = 'python.exe' OR Name = 'pythonw.exe'" -ErrorAction Stop
         foreach ($process in $processes) {
-            $command = ([string]$process.CommandLine).Replace('/', '\').ToLowerInvariant()
-            $executable = ([string]$process.ExecutablePath).Replace('/', '\').ToLowerInvariant()
-            $belongs = $executable.StartsWith($normalized + '\') -or $command.Contains($normalized + '\')
-            if (-not $belongs) {
-                # A system Python started with a relative entry point does not
-                # expose its working directory through Win32_Process. Do not
-                # assume it is safe to update or start a second measurement.
-                $relativeMain = $command -match '(?:^|\s)-m\s+app\.quick\.application(?:\s|$)'
-                foreach ($match in [regex]::Matches($command, '"([^"\r\n]+\.py)"|([^\s"]+\.py)')) {
-                    $entry = if ($match.Groups[1].Success) { $match.Groups[1].Value } else { $match.Groups[2].Value }
-                    if (-not [IO.Path]::IsPathRooted($entry) -and
-                        ($entry -match '(?:^|\\)(transport_ui|main)\.py$|(?:^|\\)app\\quick\\application\.py$|(?:^|\\)app\\ui\\main_window\.py$')) {
-                        $relativeMain = $true
+            $command = ([string]$process.CommandLine).Replace('/', '\')
+            $executable = [string]$process.ExecutablePath
+            $belongs = ($executable -and [IO.Path]::GetFullPath($executable).StartsWith($prefix, $comparison)) -or
+                $command.IndexOf($prefix, $comparison) -ge 0
+            $relativeMain = $command -match '(?:^|\s)-m\s+app\.quick\.application(?:\s|$)'
+            $absoluteMain = $false
+            foreach ($match in [regex]::Matches($command, '"([^"\r\n]+\.py)"|([^\s"]+\.py)(?=\s|$)', 'IgnoreCase')) {
+                $entry = if ($match.Groups[1].Success) { $match.Groups[1].Value } else { $match.Groups[2].Value }
+                if ($entry -match '^(?:[a-z]:\\|\\\\)') {
+                    # CIM may return a mix of long names and 8.3 aliases.
+                    $entry = [IO.Path]::GetFullPath($entry)
+                    if ($entry.StartsWith($prefix, $comparison)) {
+                        $belongs = $true
+                        $absoluteMain = $absoluteMain -or $entry -match $mainEntryPattern
                     }
+                } elseif (-not [IO.Path]::IsPathRooted($entry) -and $entry -match $mainEntryPattern) {
+                    $relativeMain = $true
                 }
+            }
+            if (-not $belongs) {
+                # Win32_Process does not expose the working directory of a
+                # system Python started with a relative entry point.
                 if ($relativeMain) { $uncertainId = [uint32]$process.ProcessId }
                 continue
             }
             $any = $true
-            if ($command -match 'transport_ui\.py(?:["\s]|$)|(?:[\\"\s])main\.py(?:["\s]|$)|app\\quick\\application\.py(?:["\s]|$)|app\\ui\\main_window\.py(?:["\s]|$)|(?:^|\s)-m\s+app\.quick\.application(?:\s|$)') {
+            if ($relativeMain -or $absoluteMain) {
                 $mainId = [uint32]$process.ProcessId
             }
         }

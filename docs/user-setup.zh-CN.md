@@ -115,6 +115,13 @@ Sample & files 和 Signal chain；**Controls** 包含 Manual、Magnet & temperat
 测量模式通过工作区上方的标签切换。窗口较窄时，用 **Previous / Next**
 滚动标签；测量及安全清理期间不能切换模式。
 
+Montana 等无磁场装置可取消勾选 **View → Show magnetic controls**，隐藏
+两类 B-field 测量、Magnet & temperature 面板及相关状态和时序设置。
+**mono / Photocurrent 和普通电学测量保持可用**，仪器地址、保护参数及历史数据不变。
+该选择保存在本机 `TransportUI.ini` 的 `view/show_magnetic_controls` 中，重启后保留；
+重新勾选即可恢复。隐藏前应完成测量和硬件操作、断开磁体与温控器，并取消温度稳定等待；
+若等待仍启用，程序会保留控件并提示先取消等待。
+
 1. **Sample & files：**填写 **Operator**、**Device / sample** 和
    **Data folder**。用 **Browse…** 选择可写的本地目录，例如
    `C:\Measurements`。文件按 `Data folder / Operator / Device` 分层保存。

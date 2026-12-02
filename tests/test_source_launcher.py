@@ -37,7 +37,7 @@ root = Path(__file__).resolve().parent
 try:
     from app import source_runtime
     if not source_runtime.begin(sys.argv): sys.exit(0)
-    with (root / "started").open("a") as f: f.write(str(os.getpid()) + "\\n")
+    with (root / "started").open("a") as f: f.write(f"{os.getpid()} {os.getppid()}\\n")
     while not (root / "stop").exists():
         if source_runtime._runtime.kernel.wait(source_runtime._runtime.activate, 0):
             with (root / "activated").open("a") as f: f.write("1\\n")
@@ -52,9 +52,6 @@ except BaseException:
 
     def tearDown(self):
         (self.root / 'stop').write_text('1')
-        deadline = time.monotonic() + 8
-        while (self.root / 'started').exists() and not (self.root / 'exited').exists() and time.monotonic() < deadline:
-            time.sleep(.05)
         for p in self.processes:
             if p.state() != QProcess.NotRunning:
                 killer = QProcess()
@@ -62,12 +59,28 @@ except BaseException:
                 killer.waitForFinished(5000)
                 p.kill()
                 p.waitForFinished(5000)
-        if (self.root / 'started').exists() and not (self.root / 'exited').exists():
-            for pid in (self.root / 'started').read_text().splitlines():
-                killer = QProcess()
-                killer.start('taskkill.exe', ['/PID', pid, '/T', '/F'])
-                killer.waitForFinished(5000)
+        self.wait_for_app_exit()
         self.tmp.cleanup()
+
+    def wait_for_app_exit(self):
+        from _winapi import CloseHandle, OpenProcess, SYNCHRONIZE, WAIT_OBJECT_0, WaitForSingleObject
+
+        started = self.root / 'started'
+        if not started.exists():
+            return
+        # The copied venv launcher is the Python worker's parent and can
+        # keep pythonw.exe mapped until after the worker has exited.
+        for pid in map(int, started.read_text().split()):
+            try:
+                handle = OpenProcess(SYNCHRONIZE, False, pid)
+            except OSError as error:
+                if error.winerror != 87:  # ERROR_INVALID_PARAMETER: PID has exited.
+                    raise
+                continue
+            try:
+                self.assertEqual(WaitForSingleObject(handle, 8000), WAIT_OBJECT_0, f'PID {pid} did not exit')
+            finally:
+                CloseHandle(handle)
 
     def launch(self):
         p = QProcess()
@@ -109,6 +122,7 @@ except BaseException:
             self.assertEqual(len((self.root / marker).read_text().splitlines()), 1, marker)
         (self.root / 'stop').write_text('1')
         self.wait('exited')
+        self.wait_for_app_exit()
         (self.root / 'stop').unlink()
         (self.root / 'exited').unlink()
         self.finish(self.launch())
@@ -141,13 +155,14 @@ function Get-CimInstance {
 }
 $results = foreach ($entry in @('transport_UI.py', 'main.py', '-m app.quick.application', 'background_analysis.py')) {
     $script:command = 'pythonw.exe ' + $entry
-    Get-TransportSourceProcesses $env:TRANSPORT_TEST_ROOT
+    Get-TransportSourceProcesses $env:TRANSPORT_TEST_LONG_ROOT
 }
 $results | ConvertTo-Json -Compress
 '''
         process = QProcess()
         env = QProcessEnvironment.systemEnvironment()
         env.insert('TRANSPORT_TEST_ROOT', str(self.root))
+        env.insert('TRANSPORT_TEST_LONG_ROOT', str(self.root.resolve()))
         process.setProcessEnvironment(env)
         process.start('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand',
                                       base64.b64encode(code.encode('utf-16-le')).decode('ascii')])
@@ -163,24 +178,27 @@ $results | ConvertTo-Json -Compress
 function Get-CimInstance {
     [pscustomobject]@{CommandLine=$script:command; ExecutablePath='C:\Python313\python.exe'; ProcessId=43210}
 }
+$absoluteEntry = '"' + (Join-Path $env:TRANSPORT_TEST_ROOT 'transport_UI.py') + '"'
 $results = foreach ($entry in @('transport_UI.py', 'main.py', 'app\quick\application.py',
-    'app\ui\main_window.py', '-m app.quick.application', '"C:\other checkout\transport_UI.py"')) {
+    'app\ui\main_window.py', '-m app.quick.application', '"C:\other checkout\transport_UI.py"', $absoluteEntry)) {
     $script:command = 'C:\Python313\python.exe ' + $entry
-    Get-TransportSourceProcesses $env:TRANSPORT_TEST_ROOT
+    Get-TransportSourceProcesses $env:TRANSPORT_TEST_LONG_ROOT
 }
 $results | ConvertTo-Json -Compress
 '''
         process = QProcess()
         env = QProcessEnvironment.systemEnvironment()
         env.insert('TRANSPORT_TEST_ROOT', str(self.root))
+        env.insert('TRANSPORT_TEST_LONG_ROOT', str(self.root.resolve()))
         process.setProcessEnvironment(env)
         process.start('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand',
                                        base64.b64encode(code.encode('utf-16-le')).decode('ascii')])
         self.assertTrue(process.waitForFinished(10000))
         self.assertEqual(process.exitCode(), 0, bytes(process.readAllStandardError()).decode(errors='replace'))
         rows = json.loads(bytes(process.readAllStandardOutput()).decode())
-        self.assertEqual([row['UncertainId'] for row in rows], [43210] * 5 + [0])
-        self.assertTrue(all(row['Known'] and not row['Any'] for row in rows))
+        self.assertEqual([row['UncertainId'] for row in rows], [43210] * 5 + [0, 0])
+        self.assertTrue(all(row['Known'] and not row['Any'] for row in rows[:-1]))
+        self.assertEqual(rows[-1], {'Known': True, 'MainId': 43210, 'Any': True, 'UncertainId': 0})
 
     def test_uncertain_process_notifies_without_git_or_bootstrap(self):
         code = r'''

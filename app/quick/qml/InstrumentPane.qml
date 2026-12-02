@@ -16,11 +16,20 @@ ColumnLayout {
         remembered[pages.find(page => page.section === section).group] = section
         rememberedSections = remembered
     }
-    function openGroup(group) { section = rememberedSections[group] }
+    function openGroup(group) {
+        const remembered = rememberedSections[group]
+        section = remembered === 2 && !magneticControlsAvailable ? 0 : remembered
+    }
+    Connections {
+        target: pane.appBackend
+        function onMagneticControlsChanged() {
+            if (!pane.appBackend.showMagneticControls && pane.section === 2) pane.section = 0
+        }
+    }
     Component.onCompleted: rememberSection()
     property var visitedSections: [true, false, false, false, false, false, false, false]
     onSectionChanged: {
-        if (section === 2 && !magnet.magnetEnabled) {
+        if (section === 2 && !magneticControlsAvailable) {
             section = 0
             return
         }
@@ -33,6 +42,7 @@ ColumnLayout {
     }
     property var instruments: appBackend.instruments
     property var magnet: appBackend.magnet
+    readonly property bool magneticControlsAvailable: appBackend.showMagneticControls && magnet.magnetEnabled
     property var lockin: section === 4 ? appBackend.driveLockin : appBackend.lockin
     // Display workflow order without changing the stable section IDs used by loaders.
     readonly property var pages: [
@@ -72,7 +82,7 @@ ColumnLayout {
             NavigationTabButton {
                 required property var modelData
                 objectName: "instrumentPage" + modelData.section
-                visible: modelData.group === pane.currentGroup && (modelData.section !== 2 || pane.magnet.magnetEnabled)
+                visible: modelData.group === pane.currentGroup && (modelData.section !== 2 || pane.magneticControlsAvailable)
                 width: Math.min(implicitWidth, parent.width)
                 text: modelData.label
                 checkable: false
@@ -241,11 +251,11 @@ ColumnLayout {
                             delegate: ColumnLayout {
                                 id: runtimeGroup
                                 required property string modelData
-                                readonly property var groupFields: appBackend.runtime.fields.filter(item => item.group === modelData)
+                                readonly property var groupFields: appBackend.runtime.fields.filter(item => item.group === modelData && (appBackend.showMagneticControls || !item.key.startsWith("mcd.")))
                                 visible: groupFields.length > 0
                                 Layout.fillWidth: true
                                 ActionButton { id: runtimeToggle; objectName: "runtimeGroup_" + runtimeGroup.modelData; text: (checked ? "- " : "+ ") + runtimeGroup.modelData; checkable: true; checked: runtimeGroup.modelData === "Appearance"; Layout.fillWidth: true }
-                                FieldForm { visible: runtimeToggle.checked; fields: runtimeGroup.groupFields.map(item => Object.assign({}, item, {group: ""})); target: appBackend.runtime; Layout.fillWidth: true }
+                                FieldForm { objectName: "runtimeSettingsForm_" + runtimeGroup.modelData; visible: runtimeToggle.checked; fields: runtimeGroup.groupFields.map(item => Object.assign({}, item, {group: ""})); target: appBackend.runtime; Layout.fillWidth: true }
                             }
                         }
                     }

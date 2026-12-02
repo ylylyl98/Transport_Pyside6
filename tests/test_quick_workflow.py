@@ -11,6 +11,7 @@ if os.environ.get("TRANSPORT_OFFLINE_VERIFICATION") != "1":
 from PySide6 import QtCore, QtGui, QtQml, QtQuickControls2, QtTest
 from app.quick.application import ApplicationBackend
 from app.quick.plot import register_types
+from app.settings import magnetic_controls_visible
 
 
 class QuickWorkflowTests(unittest.TestCase):
@@ -74,6 +75,65 @@ class QuickWorkflowTests(unittest.TestCase):
             key = ord(char.upper())
             QtCore.QCoreApplication.sendEvent(self.window, QtGui.QKeyEvent(QtCore.QEvent.KeyPress, key, modifier, char))
             QtCore.QCoreApplication.sendEvent(self.window, QtGui.QKeyEvent(QtCore.QEvent.KeyRelease, key, modifier, char))
+
+    def test_hiding_magnetic_controls_preserves_photocurrent_and_navigation(self):
+        self.window.setWidth(1536)
+        QtTest.QTest.qWait(60)
+        self.click("measurementTab3")
+        service = self.backend.measurement
+        self.assertEqual(service.mode, 3)
+        service.setValue("base_name", "mono_retained")
+        mono = self.backend.instruments.connections.mono
+        plot = self.backend.plotModel
+        self.click("openInstruments")
+        pane = self.item("instrumentPane")
+        pane.setProperty("section", 2)
+        QtTest.QTest.qWait(40)
+        self.assertEqual(service.mode, 3)
+        try:
+            self.backend.showMagneticControls = False
+            QtTest.QTest.qWait(80)
+            self.assertFalse(self.backend.showMagneticControls)
+            self.assertFalse(magnetic_controls_visible())
+            self.assertFalse(self.item("measurementTab4").isVisible())
+            self.assertFalse(self.item("measurementTab5").isVisible())
+            self.assertEqual(self.item("measurementMode").property("currentIndex"), 3)
+            self.assertEqual(service.mode, 3)
+            self.assertEqual(service.collect_params().base_name, "mono_retained")
+            self.assertIs(self.backend.plotModel, plot)
+            self.assertTrue(self.item("measurementTab3").isVisible())
+            self.assertEqual(self.item("measurementTab3").property("text"), "Photocurrent")
+            self.assertEqual(self.backend.instruments.connections.mono, mono)
+            self.assertFalse(self.item("instrumentPage2").isVisible())
+            self.assertEqual(pane.property("section"), 0)
+            self.assertFalse(self.item("stopFieldNotice").isVisible())
+            self.assertNotIn("attoDRY", self.item("instrumentSummary").property("text"))
+            pane.setProperty("section", 7)
+            QtTest.QTest.qWait(30)
+            fields = self.item("runtimeSettingsForm_Appearance").property("fields").toVariant()
+            self.assertEqual([field["key"] for field in fields], ["font_size_pt"])
+            for group in ("Magnet sweep · next measurement", "Endpoint settling · next measurement",
+                          "Monitor recovery · next measurement"):
+                self.assertFalse(self.item("runtimeGroup_" + group).isVisible())
+            self.click("measurementTab1")
+            self.assertEqual(service.mode, 1)
+            self.click("measurementTab3")
+            self.backend.showMagneticControls = True
+            QtTest.QTest.qWait(80)
+            self.assertTrue(self.item("runtimeGroup_Magnet sweep · next measurement").isVisible())
+            self.assertEqual(self.item("measurementMode").property("count"), 6)
+            self.assertEqual(service.mode, 3)
+            self.assertEqual(service.collect_params().base_name, "mono_retained")
+            self.assertIs(self.backend.plotModel, plot)
+            self.click("measurementTab5")
+            self.assertEqual(service.mode, 5)
+            self.backend.showMagneticControls = False
+            QtTest.QTest.qWait(50)
+            self.assertEqual(service.mode, 0)
+            self.assertEqual(self.item("measurementMode").property("currentIndex"), 0)
+            self.assertEqual(self.warnings, [])
+        finally:
+            self.backend.showMagneticControls = True
 
     def test_sweep_preview_commits_current_input_and_preserves_live_data(self):
         self.window.setWidth(1536)

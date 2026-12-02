@@ -291,6 +291,76 @@ class QuickApplicationTests(unittest.TestCase):
         self.assertIn("zero unconfirmed", self.backend.message)
         self.assertFalse(self.backend._updates._closed)
 
+    def test_magnetic_visibility_cannot_hide_connected_or_busy_controls(self):
+        self.backend._magnet._connected["temperature"] = True
+        try:
+            self.backend.showMagneticControls = False
+            self.assertTrue(self.backend.showMagneticControls)
+            self.assertIn("Disconnect", self.backend.message)
+        finally:
+            self.backend._magnet._connected["temperature"] = False
+        with patch.object(self.backend, "is_idle", return_value=False):
+            self.backend.showMagneticControls = False
+            self.assertTrue(self.backend.showMagneticControls)
+            self.assertIn("Wait", self.backend.message)
+
+    def test_magnetic_visibility_requires_disabling_temperature_wait(self):
+        magnet = self.backend.magnet
+        try:
+            magnet.setValue("wait_temperature", True)
+            self.assertFalse(any(magnet.connections.values()))
+            self.assertFalse(magnet.is_ready())
+            self.backend.showMagneticControls = False
+            self.assertTrue(self.backend.showMagneticControls)
+            self.assertIn('Turn off "Wait for stable temperature before measurement"', self.backend.message)
+            self.assertFalse(magnet.is_ready())
+
+            magnet.setValue("wait_temperature", False)
+            self.backend.showMagneticControls = False
+            self.assertFalse(self.backend.showMagneticControls)
+            self.assertTrue(magnet.is_ready())
+        finally:
+            magnet.setValue("wait_temperature", False)
+            self.backend.showMagneticControls = True
+
+    def test_startup_mode_respects_hidden_magnetic_controls(self):
+        key = "quick/window/previewMode"
+        old_mode = self.backend.settings.value(key)
+        try:
+            self.backend._select_startup_mode(5)
+            self.assertEqual(self.backend.measurement.mode, 5)
+            self.backend.showMagneticControls = False
+            for requested_mode in (4, 5, None):
+                with self.subTest(requested_mode=requested_mode):
+                    self.backend._select_startup_mode(3)
+                    self.assertEqual(self.backend.measurement.mode, 3)
+                    self.backend.savePreference("previewMode", 5)
+                    self.backend._select_startup_mode(requested_mode)
+                    self.assertEqual(self.backend.measurement.mode, 0)
+        finally:
+            if old_mode is None:
+                self.backend.settings.remove(key)
+            else:
+                self.backend.settings.setValue(key, old_mode)
+            self.backend.showMagneticControls = True
+
+    def test_magnetic_visibility_is_restored_without_changing_connections(self):
+        self.backend.showMagneticControls = False
+        restored = None
+        try:
+            restored = ApplicationBackend(offline=True)
+            self.assertFalse(restored.showMagneticControls)
+            self.assertEqual(restored.instruments.connections.mono, self.backend.instruments.connections.mono)
+            self.assertEqual(len(restored.measurement.modes), 6)
+        finally:
+            if restored is not None:
+                restored.requestClose()
+                for _ in range(20):
+                    self.application.processEvents()
+                self.assertTrue(restored.closeAccepted)
+                restored.deleteLater()
+            self.backend.showMagneticControls = True
+
     def test_install_waits_for_confirmed_hardware_and_analysis_shutdown(self):
         service = self.backend._updates
         service._installer_path = 'unused-test-installer.exe'

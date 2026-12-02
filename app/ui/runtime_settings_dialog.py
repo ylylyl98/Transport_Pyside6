@@ -24,11 +24,11 @@ class RuntimeSettingsDialog(QtWidgets.QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         scroll.setWidget(content)
         outer_layout.addWidget(scroll)
-        intro = QtWidgets.QLabel(
+        self.intro = QtWidgets.QLabel(
             "Appearance applies immediately. B-field timing applies to the next measurement, "
             "once measurements and instrument operations are idle. Saved values survive restart.")
-        intro.setWordWrap(True)
-        layout.addWidget(intro)
+        self.intro.setWordWrap(True)
+        layout.addWidget(self.intro)
         appearance = QtWidgets.QGroupBox("Apply immediately")
         appearance_form = QtWidgets.QFormLayout(appearance)
         appearance_form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
@@ -37,8 +37,8 @@ class RuntimeSettingsDialog(QtWidgets.QDialog):
         self.appearance_button.clicked.connect(lambda: self._apply((APPEARANCE,)))
         appearance_form.addRow(self.appearance_button)
         layout.addWidget(appearance)
-        next_run = QtWidgets.QGroupBox("B-field Sweep — apply before the next measurement")
-        next_form = QtWidgets.QFormLayout(next_run)
+        self.next_run = QtWidgets.QGroupBox("B-field Sweep — apply before the next measurement")
+        next_form = QtWidgets.QFormLayout(self.next_run)
         next_form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
         for spec in NEXT_RUN_SETTINGS:
             self._add_control(next_form, spec)
@@ -48,10 +48,8 @@ class RuntimeSettingsDialog(QtWidgets.QDialog):
         self.availability = QtWidgets.QLabel()
         self.availability.setWordWrap(True)
         next_form.addRow(self.availability)
-        layout.addWidget(next_run)
-        if getattr(getattr(config, "setup", None), "magnet_backend", "1000") != "1000":
-            next_run.hide()
-            intro.setText("Appearance applies immediately. Saved values survive restart.")
+        layout.addWidget(self.next_run)
+        self.set_magnetic_controls_visible(True)
         boundaries = QtWidgets.QLabel(
             "Reconnect one device: change addresses or Keithley mode in Devices. "
             "Use the existing protection controls for voltage/current limits.\n"
@@ -71,6 +69,14 @@ class RuntimeSettingsDialog(QtWidgets.QDialog):
         self.timer.timeout.connect(self._refresh_availability)
         self.timer.start()
         self._refresh_availability()
+
+    def set_magnetic_controls_visible(self, visible):
+        visible = visible and getattr(getattr(self.config, "setup", None), "magnet_backend", "1000") == "1000"
+        self.next_run.setVisible(visible)
+        self.intro.setText(
+            "Appearance applies immediately. B-field timing applies to the next measurement, "
+            "once measurements and instrument operations are idle. Saved values survive restart."
+            if visible else "Appearance applies immediately. Saved values survive restart.")
 
     def _add_control(self, form, spec):
         if spec.kind is bool:

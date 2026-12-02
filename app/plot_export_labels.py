@@ -92,7 +92,8 @@ def _bias2_settings(metadata, path=None):
         enabled = [row for row in rows if isinstance(row, dict) and row.get("enabled", True)]
         paths = metadata.get("csv_paths")
         if path and isinstance(paths, list) and len(paths) == len(enabled):
-            normalize = lambda p: os.path.normcase(os.path.abspath(str(p)))
+            # Metadata indexing resolves Windows short paths and junctions too.
+            normalize = lambda p: os.path.normcase(str(Path(p).resolve()))
             matches = [row for row, candidate in zip(enabled, paths) if normalize(candidate) == normalize(path)]
             condition = matches[0] if len(matches) == 1 else {}
         elif len(enabled) == 1:

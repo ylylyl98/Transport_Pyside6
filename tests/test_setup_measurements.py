@@ -54,9 +54,9 @@ class SetupMeasurementTests(unittest.TestCase):
         self.assertEqual(fresh._values[5]["measurement_mode"], "stepped")
         self.assertEqual(fresh._values[5]["sample_reversal_mode"], "unchanged")
         sections = fresh.uiSections
-        self.assertNotIn("Sample B current reversal", [section["title"] for section in sections])
+        self.assertNotIn("Sample temperature · Input B", [section["title"] for section in sections])
         mode = next(f for section in sections for f in section["fields"] if f["key"] == "measurement_mode")
-        self.assertEqual(mode["options"], ["stepped"])
+        self.assertEqual([option["value"] for option in mode["options"]], ["stepped"])
         saved = Settings({"quick/measurements/bfield_transport": json.dumps({
             "measurement_mode": "continuous", "sample_reversal_mode": "per_point"})})
         service = MeasurementService(FakeManager(), SaveRoot(), magnet2100=Magnet2100(),
@@ -67,12 +67,15 @@ class SetupMeasurementTests(unittest.TestCase):
         self.assertEqual(len(service._field_errors[5]), 2)
         service.start()
         self.assertFalse(service.active)
-        recovery = next(section for section in service.uiSections if section["title"] == "Unsupported saved sample reversal")
-        self.assertEqual(recovery["fields"][0]["options"], ["unchanged"])
+        recovery = next(section for section in service.uiSections if section["title"] == "Sample temperature · Input B")
+        reversal = recovery["fields"][0]
+        self.assertEqual([option["value"] for option in reversal["options"]], ["unchanged", "per_point"])
+        self.assertEqual(reversal["value"], "per_point")
+        self.assertIn("Requires APS100 Stepped", reversal["error"])
         service.setValue("measurement_mode", "stepped")
         service.setValue("sample_reversal_mode", "unchanged")
         self.assertFalse(service._field_errors[5])
-        self.assertNotIn("Unsupported saved sample reversal", [s["title"] for s in service.uiSections])
+        self.assertNotIn("Sample temperature · Input B", [s["title"] for s in service.uiSections])
 
     def test_empty_router_is_safe_for_desktop_initialization(self):
         from app.engine.bfield_transport_router import BFieldTransportRouter

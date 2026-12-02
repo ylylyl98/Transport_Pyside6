@@ -12,6 +12,7 @@ class SourceRuntimeTests(unittest.TestCase):
     def test_names_are_stable_for_case_and_trailing_separator(self):
         with tempfile.TemporaryDirectory(prefix="测试 space ") as root:
             self.assertEqual(source_runtime.root_hash(root), source_runtime.root_hash(root.upper() + os.sep))
+            self.assertEqual(source_runtime.root_hash(root), source_runtime.root_hash(Path(root).resolve()))
             self.assertTrue(source_runtime.names(root)["running"].endswith(".Running"))
 
     def test_helper_modes_skip_instance(self):
